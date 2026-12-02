@@ -10,7 +10,9 @@ import formatNumber from "../formatNumber.js";
 const small = (value) => (value < 10 ? String(Math.round(value * 10) / 10) : formatNumber(Math.round(value)));
 
 export default class UpgradeMenu {
-	constructor(doc, { getInfo, upgrade, onUpgraded = () => {}, demolishInfo = null, demolish = null, onDemolished = () => {}, animalInfo = null, setAnimal = null }) {
+	constructor(doc, { getInfo, upgrade, onUpgraded = () => {}, demolishInfo = null, demolish = null, onDemolished = () => {}, animalInfo = null, setAnimal = null, extractorInfo = null, setExtractor = null }) {
+		this.extractorInfo = extractorInfo; // blood extractors: extractorInfo(tileId) -> { options: [{ key, on, label, text }], ... }
+		this.setExtractor = setExtractor;   // setExtractor(key, on) -> { ok, message }
 		this.animalInfo = animalInfo;   // blood farms: animalInfo(tileId) -> { current, options: [...] }
 		this.setAnimal = setAnimal;     // setAnimal(tileId, key) -> { ok, message }
 		this.doc = doc;
@@ -39,6 +41,9 @@ export default class UpgradeMenu {
 		this.animals = doc.createElement("div");
 		this.animals.className = "upgrade-animals";
 		this.economy.insertAdjacentElement("afterend", this.animals);
+		this.extractors = doc.createElement("div");
+		this.extractors.className = "upgrade-animals";
+		this.animals.insertAdjacentElement("afterend", this.extractors);
 
 		doc.getElementById("upgradeClose").addEventListener("click", () => this.close());
 		this.modal.addEventListener("click", (event) => { if (event.target === this.modal) this.close(); });
@@ -97,6 +102,7 @@ export default class UpgradeMenu {
 		line("Upkeep:", info.upkeep || "none", info.neglected ? "price-short" : "");
 		if (info.neglected) line("In disrepair:", "not producing until the upkeep is paid.", "price-short");
 		this.renderAnimals();
+		this.renderExtractor();
 		this.costs.replaceChildren();
 		if (info.atMax) {
 			this.next.textContent = "Fully upgraded.";
@@ -118,6 +124,37 @@ export default class UpgradeMenu {
 			this.message.textContent = message;
 			this.message.className = good ? "upgrade-good" : "upgrade-bad";
 		}
+	}
+
+	// Blood extractors: choose what they drain
+	renderExtractor() {
+		this.extractors.replaceChildren();
+		const info = this.extractorInfo && this.setExtractor ? this.extractorInfo(this.tileId) : null;
+		this.extractors.hidden = !info;
+		if (!info) return;
+		const heading = this.doc.createElement("p");
+		const bold = this.doc.createElement("b");
+		bold.textContent = "Your " + info.working + " working extractor" + (info.working === 1 ? "" : "s") + " drain " + info.bodies + " bod" + (info.bodies === 1 ? "y" : "ies") + " every 10 seconds. They drain:";
+		heading.append(bold);
+		this.extractors.append(heading);
+		const row = this.doc.createElement("div");
+		row.className = "animal-options";
+		for (const option of info.options) {
+			const button = this.doc.createElement("button");
+			button.type = "button";
+			button.className = "animal-option" + (option.on ? " animal-current" : "");
+			button.textContent = (option.on ? "ON - " : "OFF - ") + option.label + ": " + option.text;
+			button.addEventListener("click", () => {
+				const result = this.setExtractor(option.key, !option.on);
+				this.render(result.message, result.ok);
+				if (result.ok) this.onUpgraded();
+			});
+			row.append(button);
+		}
+		this.extractors.append(row);
+		const note = this.doc.createElement("p");
+		note.textContent = info.note;
+		this.extractors.append(note);
 	}
 
 	// Blood farms: choose the animals (the new ones are paid for in human food)

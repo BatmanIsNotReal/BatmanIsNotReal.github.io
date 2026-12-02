@@ -1,6 +1,9 @@
 import Player from './js/Player.js';
 import Inventory from './js/Inventory.js';
-import Vampire from './js/Vampire.js';
+import Army from './js/army/Army.js';
+import ArmyShop from './js/army/ArmyShop.js';
+import { legacyRefund } from './js/army/legacy.mjs';
+import { UNITS } from './js/army/units.mjs';
 import Familiar from './js/Familiar.js';
 import HousePar from './js/House.js';
 import Timers from './js/Timers.js';
@@ -33,7 +36,6 @@ import BazaarMenu from './js/trade/BazaarMenu.js';
 import FriendsMenu from './js/friends/FriendsMenu.js';
 import { profileUrl } from './js/profile/profileLink.js';
 import { DEATH_LOSS, DUNGEONS, HELMET_NAMES, LOOT_NAMES } from './js/rules.mjs';
-import { UNIT_POWER } from './js/raids/rules.mjs';
 import { ACCENTS, ACCENT_NAMES, HELMETS, HELMET_COUNT, drawAvatar, defaultAvatar, normalizeAvatar, randomAvatar } from './js/profile/Avatar.js';
 import formatNumber, { formatRate } from './js/formatNumber.js';
 import { DICE_API_URL, ONLINE_API_URL, GIPHY_API_KEY, CHAT_API_URL, PLAYER_API_URL, LEADERBOARD_API_URL, PROFILE_API_URL, UNDERGROUND_API_URL, UNDERGROUND_WS_URL, TAVERN_WS_URL, FRIENDS_API_URL, HOUSE_API_URL } from './js/chat/chatConfig.js';
@@ -45,6 +47,7 @@ const houseImages = ["src/smallHut.png", "src/house2.png"];
 
 //game basics - inventory, player 
 let Inv = new Inventory();
+let legacyNote = ""; // shown once after the old vampires were refunded
 const Account = new Player("", "");
 let signedUp = false; // true once the player has chosen their names
 // How the player looks and what their character page shows (see js/profile and player.html)
@@ -67,54 +70,9 @@ musicHandler.start();
 
 
 
-//vampires vars
-let Mosquito = new Vampire(0, 10, 0.1, 0.1);
-let VampireRat = new Vampire(0, 20, 0.3, 0.3);
-let VampireBat = new Vampire(0, 30, 0.6, 0.6);
-let BloodHound = new Vampire(0, 100, 2, 0.8);
-let VampireSlave = new Vampire(0, 400, 10, 1);
-let NightWalker = new Vampire(0, 1000, 30, 5);
-let Badabook = new Vampire(0, 3000, 100, 8);
-let Draugr = new Vampire(0, 10000, 350, 12, { iron: 200, bronze: 50 });
-let Strigoi = new Vampire(0, 30000, 700, 18, { iron: 600, bronze: 150 });
-
-// The top tiers: (amount, blood, blood/10s, influence/10s, { iron, bronze, gold })
-let VampireMaster = new Vampire(0, 1000000, 3000, 40, { iron: 5000, bronze: 1000, gold: 140 });   // was the Overlord
-let VampireElder = new Vampire(0, 5000000, 20000, 120, { iron: 20000, bronze: 4000, gold: 560 });
-let BloodDemon = new Vampire(0, 25000000, 130000, 360, { iron: 75000, bronze: 16000, gold: 2200 });
-let BloodLeviathan = new Vampire(0, 125000000, 850000, 1000, { iron: 300000, bronze: 64000, gold: 9000 });
-
-
-const vampireTypes = {
-    "mosquito": Mosquito,
-    "vampireRat": VampireRat,
-	"vampireBat": VampireBat,
-    "bloodHound": BloodHound,
-    "vampireSlave": VampireSlave,
-    "nightWalker": NightWalker,
-	"badabook": Badabook,
-	"draugr": Draugr,
-	"strigoi": Strigoi,
-	"vampireMaster": VampireMaster,
-	"vampireElder": VampireElder,
-	"bloodDemon": BloodDemon,
-	"bloodLeviathan": BloodLeviathan,
-}
-
-// How strong each vampire is in battle (the same numbers the war uses), shown before you buy one
-function showPower(id){
-	const button = document.getElementById(id);
-	const hover = button && button.querySelector(".hover");
-	if (!hover || !(id in UNIT_POWER)) return;
-	let line = hover.querySelector(".vamp-power");
-	if (!line){
-		line = document.createElement("p");
-		line.className = "vamp-power";
-		hover.append(line);
-	}
-	const text = "battle strength: " + UNIT_POWER[id].toLocaleString("en-US");
-	if (line.textContent !== text) line.textContent = text;
-}
+//the army (js/army/): units are trained in crypts and eat blood and flesh
+const army = new Army();
+myTown.armySlots = () => army.slotsUsed();
 
 //Map
 myTown.createTiles(document);
@@ -137,7 +95,6 @@ var modal = document.getElementById("myModal");
 var span = document.getElementById("close");
 let currentTile = "";
 const drinkBloodButton = document.getElementById("drinkBlood");
-const buyVampireButtons = document.getElementsByClassName("buy-vamp-button");
 const adoptFamiliarButton = document.getElementById("adoptFamiliar");
 const addGatherButtons = document.getElementsByClassName("add-gather-button");
 const removeGatherButtons = document.getElementsByClassName("remove-gather-button");
@@ -151,13 +108,21 @@ const tiles = document.getElementsByClassName("tile");
 
 const restartButton = document.getElementById("restart");
 
-//buy vampire check
-for (let i = 0; i < buyVampireButtons.length; i++) {
-	buyVampireButtons[i].addEventListener("click", (event) => {
-		const bought = vampireTypes[event.currentTarget.id].addVampire(Inv, Account);
-		if (bought) musicHandler.playBuyVamp(); // no sound when you could not afford it
-	})
-}
+//the army pop-up: train units (they need room in your crypts)
+const armyShop = new ArmyShop(document.getElementById("unitShop"), army, Inv, {
+	getCapacity: () => myTown.armyCapacity(),
+	canSacrifice: () => myTown.extractorCount() > 0,
+	onSacrifice: (key) => {
+		const result = army.sacrifice(key, Inv, myTown.extractorCount() > 0);
+		if (result.ok){ displayUpdate(); save(); }
+		return result;
+	},
+	onBuy: (key) => {
+		const result = army.buy(key, Inv, myTown.armyCapacity());
+		if (result.ok){ musicHandler.playBuyVamp(); displayUpdate(); save(); }
+		return result;
+	},
+});
 
 // Upgrade menu for your buildings
 const upgradeMenu = new UpgradeMenu(document, {
@@ -166,6 +131,8 @@ const upgradeMenu = new UpgradeMenu(document, {
 	onUpgraded: () => { musicHandler.playToolUpgrade(); save(); },
 	animalInfo: (id) => myTown.animalInfo(id, Inv),
 	setAnimal: (id, key) => myTown.setAnimal(id, key, Inv, updateBox, document),
+	extractorInfo: (id) => myTown.extractorInfo(id),
+	setExtractor: (key, on) => { const r = myTown.setExtractor(key, on); if (r.ok) save(); return r; },
 	demolishInfo: (id) => myTown.demolishInfo(id, Familiars),
 	demolish: (id) => myTown.demolishTile(id, Inv, Familiars, updateBox, document),
 	onDemolished: () => { displayUpdate(); save(); },
@@ -278,6 +245,8 @@ const buildingActions = {
 	buyTavern: () => myTown.buyDefence("Tavern", Inv, Familiars, document, currentTile),
 	buyRoad: () => { const ok = myTown.buyRoad(Inv, Familiars, document, currentTile); if (ok && !buildingFromMapWindow) setRoadMode(true); return ok; },
 	buyFishingPier: () => myTown.buyDefence("FishingPier", Inv, Familiars, document, currentTile),
+	buyBloodExtractor: () => myTown.buyDefence("BloodExtractor", Inv, Familiars, document, currentTile),
+	buyCrypt: () => myTown.buyDefence("Crypt", Inv, Familiars, document, currentTile),
 	buyBloodFarm: () => myTown.buyDefence("BloodFarm", Inv, Familiars, document, currentTile),
 	buyTenement: () => myTown.buyDefence("Tenement", Inv, Familiars, document, currentTile),
 	buyBazaar: () => myTown.buyDefence("Bazaar", Inv, Familiars, document, currentTile),
@@ -314,6 +283,8 @@ window.vampireMap = {
 	levels: () => myTown.tileLevels,
 	upgradeKey: (id) => myTown.upgradeKey(id),
 	animalInfo: (id) => myTown.animalInfo(id, Inv),
+	extractorInfo: (id) => myTown.extractorInfo(id),
+	setExtractor: (key, on) => { const r = myTown.setExtractor(key, on); if (r.ok) save(); return r; },
 	setAnimal: (id, key) => {
 		const result = myTown.setAnimal(id, key, Inv, updateBox, document);
 		if (result.ok){ displayUpdate(); save(); }
@@ -519,25 +490,21 @@ function displayUpdate(){
 	showRate("newHumanFoodPerRound", Inv.getNewHumanFoodPerRound(Familiars));
 	showRate("newHumanFoodPerRoundStat", Inv.getNewHumanFoodPerRound());
 	
-	showRate("newBloodPerRound", Inv.getBloodPerRound(Familiars, Account));
-	showRate("newBloodPerRoundStat", Inv.getNewBloodPerRound());
+	Inv.getBloodPerRound(Familiars, Account);
+	{
+		// blood and flesh now come from the blood farms and are eaten by the army (per 10 seconds)
+		const farms = myTown.farmRates(), eats = army.upkeepPerSecond();
+		Inv.newBloodPerRound = (farms.blood - eats.blood) * 10;
+		showRate("newBloodPerRound", Inv.newBloodPerRound);
+		showRate("newBloodPerRoundStat", Inv.newBloodPerRound);
+		showRate("newFleshPerRound", (farms.flesh - eats.flesh) * 10);
+	}
 	
 	document.getElementById("woodGather").innerHTML = Familiars.getWoodGather();
 	showRate("newWoodPerRound", Inv.getWoodPerRound(Familiars));
 	showRate("newWoodPerRoundStat", Inv.getNewWoodPerRound());
 
-	for (const [id, vampire] of Object.entries(vampireTypes)){
-		document.getElementById(id + "Count").innerHTML = vampire.getAmmount();
-		showPower(id);
-		const price = vampire.getPrices();
-		for (const [kind, suffix] of [["blood", ""], ["iron", "Iron"], ["bronze", "Bronze"], ["gold", "Gold"]]){
-			const element = document.getElementById(id + "Cost" + suffix);
-			if (!element) continue; // this vampire does not cost that resource
-			element.textContent = formatNumber(price[kind]);
-			element.title = price[kind].toLocaleString("en-US");
-			element.classList.toggle("price-short", Inv.items[kind] < price[kind]); // not enough of it yet
-		}
-	}
+	armyShop.refresh();
 	
 	document.getElementById("familiarLimit").innerHTML = Familiars.maxLimit;
 	if (upgradeMenu.isOpen()) upgradeMenu.render();
@@ -554,7 +521,7 @@ function displayUpdate(){
 	document.getElementById("buildingBloodTempleGold").innerHTML = temple.cost.gold;
 	document.getElementById("buildingBloodTempleFamiliarsRequired").innerHTML = temple.workersRequired;
 
-	for (const key of ["WatchTower", "GuardOutpost", "Fort", "Tavern", "Mansion", "Road", "Bridge", "MountainRoad", "ForestRoad", "Bazaar", "FishingPier", "Tenement", "BloodFarm"]){
+	for (const key of ["WatchTower", "GuardOutpost", "Fort", "Tavern", "Mansion", "Road", "Bridge", "MountainRoad", "ForestRoad", "Bazaar", "FishingPier", "Tenement", "BloodFarm", "Crypt", "BloodExtractor"]){
 		const building = myTown.Buildings[key];
 		for (const kind of ["Wood", "Iron", "Bronze", "Gold", "Stone"]){
 			const element = document.getElementById("building" + key + kind);
@@ -641,6 +608,9 @@ window.setInterval(function(){
 
 	//Inventory
 	Inv.updateTen();
+
+	//Army: eats blood and flesh, gives influence
+	for (const line of army.updateTen(Inv, Account)) updateBox.townUpdatesAdd(line, document);
 
 	//House
 	const influenceMultiplier = myTown.influenceMultiplier(document, updateBox, Inv);
@@ -914,19 +884,10 @@ const saveFields = {
 	ironPickAmmount: field(Upgrades.tools.ironPick, "ammount"),
 
 	vampiresAmmount: field(Account, "vampiresAmmount"),
-	mosquitoAmmount: field(Mosquito, "ammount"),
-	vampireRatAmmount: field(VampireRat, "ammount"),
-	vampireBatAmmount: field(VampireBat, "ammount"),
-	bloodHoundAmmount: field(BloodHound, "ammount"),
-	vampireSlaveAmmount: field(VampireSlave, "ammount"),
-	nightWalkerAmmount: field(NightWalker, "ammount"),
-	badabookAmmount: field(Badabook, "ammount"),
-	draugrAmmount: field(Draugr, "ammount"),
-	strigoiAmmount: field(Strigoi, "ammount"),
-	vampireMasterAmmount: field(VampireMaster, "ammount"),
-	vampireElderAmmount: field(VampireElder, "ammount"),
-	bloodDemonAmmount: field(BloodDemon, "ammount"),
-	bloodLeviathanAmmount: field(BloodLeviathan, "ammount"),
+	armyVersion: [() => 1, () => {}],
+	extractorIdle: [() => (myTown.extractor.idle ? 1 : 0), (v) => { myTown.extractor.idle = v === 1; }],
+	extractorCaptives: [() => (myTown.extractor.captives ? 1 : 0), (v) => { myTown.extractor.captives = v === 1; }],
+	...Object.fromEntries(UNITS.map((u) => ["unit_" + u.key, field(army.stacks[u.key], "ammount")])),
 
 	familiarAmmount: field(Familiars, "ammount"),
 	familiarNotWorking: field(Familiars, "notWorking"),
@@ -987,9 +948,18 @@ function load(){
 		for (const [key, [, set]] of Object.entries(saveFields)){
 			if (savegame[key] !== undefined && savegame[key] !== null) set(savegame[key]);
 		}
-		// The Overloard was renamed Vampire Master: owners keep theirs
-		if (savegame.vampireMasterAmmount === undefined && savegame.overloardAmmount > 0) VampireMaster.ammount = savegame.overloardAmmount;
 		Upgrades.applyGains(myTown.Buildings.Farm, myTown.Buildings.LumberMill, myTown.Buildings.Mine); // tool bonuses follow the number of tools
+		// The old vampires (which made blood) are gone: everything spent on them comes back, once
+		if (savegame.armyVersion !== 1){
+			const { refund, count } = legacyRefund(savegame);
+			if (count > 0){
+				for (const kind of Object.keys(refund)) Inv.items[kind] = (Inv.items[kind] || 0) + refund[kind];
+				legacyNote = "The vampires you had (" + formatNumber(count) + ") were disbanded: blood now comes from blood farms and the army is made of new units trained in crypts. You got everything you spent on them back: "
+					+ Object.entries(refund).filter(([, v]) => v > 0).map(([k, v]) => formatNumber(v) + " " + k).join(", ") + ".";
+			}
+			Account.influence = 0;
+			Account.bloodPerRoundGain = 0;
+		}
 		myTown.loadTiles(savegame.tiles, savegame.mapWidth);
 		myTown.loadTileLevels(savegame.tileLevels, savegame.mapWidth);
 		myTown.loadFarmAnimals(savegame.farmAnimals, savegame.mapWidth);
@@ -1016,6 +986,14 @@ function load(){
 
 	if (signedUp) chat?.lockName(Account.vampireName);
 	else showSignUp();
+
+	if (legacyNote){
+		updateBox.townUpdatesAdd(legacyNote, document);
+		const note = legacyNote;
+		legacyNote = "";
+		save();
+		setTimeout(() => alert(note), 800);
+	}
 }
 
 //What the server keeps in its player file
@@ -1044,7 +1022,7 @@ function mapSnapshot(){
 	let levels = "";
 	for (let i = 0; i < count; i++){
 		const type = myTown.tiles["tile" + i];
-		tiles += Number.isInteger(type) && type > 0 && type <= 24 ? type.toString(36) : 0; // 10 to 24 are written as a to o
+		tiles += Number.isInteger(type) && type > 0 && type <= 26 ? type.toString(36) : 0; // 10 to 26 are written as a to q
 		levels += (myTown.tileLevels["tile" + i] || 0).toString(36).slice(0, 1);
 	}
 	return { width: myTown.mapWidth, height: myTown.mapHeight, tiles, levels };
@@ -1347,13 +1325,8 @@ const war = new War({
 	town: myTown,
 	inventory: Inv,
 	familiars: Familiars,
-	army: [
-		{ key: "mosquito", vampire: Mosquito }, { key: "vampireRat", vampire: VampireRat }, { key: "vampireBat", vampire: VampireBat },
-		{ key: "bloodHound", vampire: BloodHound }, { key: "vampireSlave", vampire: VampireSlave }, { key: "nightWalker", vampire: NightWalker },
-		{ key: "badabook", vampire: Badabook }, { key: "draugr", vampire: Draugr }, { key: "strigoi", vampire: Strigoi },
-		{ key: "vampireMaster", vampire: VampireMaster }, { key: "vampireElder", vampire: VampireElder },
-		{ key: "bloodDemon", vampire: BloodDemon }, { key: "bloodLeviathan", vampire: BloodLeviathan },
-	],
+	army: army.units,
+	drainCaptives: () => myTown.extractorCount() > 0 && myTown.extractor.captives,
 	getLevel: () => House.level,
 	onOutpostDestroyed: () => foundFurniture(),
 	document,
@@ -1369,6 +1342,8 @@ const war = new War({
 const warMenu = new WarMenu(document, { war, town: myTown, inventory: Inv, familiars: Familiars, updateBox, onChange: () => { displayUpdate(); save(); } });
 window.vampireWar = war; // for testing
 const warBanner = document.getElementById("warBanner");
+const strongholdButton = document.getElementById("strongholdButton");
+if (strongholdButton) strongholdButton.addEventListener("click", () => warMenu.openStrongholds());
 function showWarBanner(){
 	const text = war.banner();
 	warBanner.hidden = !text;

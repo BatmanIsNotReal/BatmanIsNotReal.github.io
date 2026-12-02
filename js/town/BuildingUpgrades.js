@@ -1,10 +1,12 @@
 // Upgrading buildings: every farm, lumber mill, mine, hut and blood temple on the map has its own level (0 to 5).
 // All the numbers of the system are here, so balancing it means changing this file only.
 
+import { cryptRoom } from "../army/units.mjs";
+
 export const MAX_LEVEL = 5;
 
 // Tile type number -> building that can be upgraded
-export const UPGRADABLE = { 1: "Hut", 4: "Mine", 5: "Farm", 7: "LumberMill", 8: "BloodTemple", 22: "FishingPier", 23: "Tenement", 24: "BloodFarm" };
+export const UPGRADABLE = { 1: "Hut", 4: "Mine", 5: "Farm", 7: "LumberMill", 8: "BloodTemple", 22: "FishingPier", 23: "Tenement", 24: "BloodFarm", 25: "Crypt", 26: "BloodExtractor" };
 
 // Output of farms, lumber mills and mines grows by this much of the base for every level
 export const OUTPUT_PER_LEVEL = 0.30;   // level 5 = 2.5x (the same top as the old 10 levels, tuned with the economy simulation)
@@ -27,6 +29,8 @@ const BASE = {
 	LumberMill:  { wood: 400,   iron: 80,    bronze: 50,   gold: 8,   blood: 1200,   workers: 5,  familiarFactor: 0.2 },
 	Mine:        { wood: 1500,  iron: 500,   bronze: 300,  gold: 50,  blood: 20000,  workers: 10, familiarFactor: 0.2 },
 	BloodFarm:   { wood: 600,   iron: 120,   bronze: 60,   gold: 8,   blood: 1500,   workers: 5,  familiarFactor: 0.2 },
+	BloodExtractor: { wood: 700,   iron: 150,   bronze: 60,   gold: 8,   blood: 1500,   workers: 3,  familiarFactor: 0.2 },
+	Crypt:       { wood: 500,   iron: 120,   bronze: 60,   gold: 8,   blood: 1500,   workers: 0,  familiarFactor: 0 },
 	Tenement:    { wood: 400,   iron: 100,   bronze: 60,   gold: 10,  blood: 1500,   workers: 0,  familiarFactor: 0 },
 	Hut:         { wood: 150,   iron: 30,    bronze: 20,   gold: 3,   blood: 500,    workers: 0,  familiarFactor: 0 }, // huts cost no familiars
 	BloodTemple: { wood: 4000,  iron: 6000,  bronze: 2000, gold: 400, blood: 500000, workers: 40, familiarFactor: 0.1 },
@@ -68,6 +72,8 @@ export function templeBoost(level){
 export function effectText(key, level){
 	const percent = (value) => String(Math.round(value * 10) / 10);
 	if (key === "Hut" || key === "Tenement") return level > 0 ? "room for " + ROOM_PER_LEVEL[key] * level + " more familiars" : "no extra room yet";
+	if (key === "BloodExtractor") return "drains " + (1 + level) + " bodies every 10 seconds";
+	if (key === "Crypt") return "room for " + cryptRoom(level) + " places in the army";
 	if (key === "BloodTemple") return percent(10 + TEMPLE_CHANCE_PER_LEVEL * level) + "% blessing chance per round, influence +" + percent(25 + TEMPLE_BOOST_PER_LEVEL * level) + "%";
 	return level > 0 ? "+" + percent(OUTPUT_PER_LEVEL * 100 * level) + "% output" : "no bonus yet";
 }

@@ -7,7 +7,12 @@ import {
 	describeStrength, loot, PURPOSES, MAX_RAIDS, ROUTE_BLOCK_ROUNDS,
 } from "./rules.mjs";
 import { nearness, DIRECTIONS } from "../trade/routes.mjs";
+import { YIELD } from "../town/buildings/BloodExtractor.js";
+import { UNLOCK_LEVEL, STAGES, STAGE_MULT, RAID_WEAKEN, FINAL_DELAY_ROUNDS, freshStronghold, stageStrength, stageLoot } from "./strongholds.mjs";
+import { fight } from "../army/battle.mjs";
+import { UNIT_BY_KEY } from "../army/units.mjs";
 
+const FACTION_OF = (war, h) => war.outposts.find((x) => x.id === h.by)?.faction || "bandits";
 const STEAL_KINDS = ["wood", "iron", "bronze", "gold", "stone"];
 const FAMILIAR_FIELDS = ["notWorking", "foodGather", "woodGather", "bloodGather"];
 const cap1 = (t) => t[0].toUpperCase() + t.slice(1);
@@ -34,13 +39,14 @@ export default class War {
 		this.damage = {};     // tile id -> 0..1 (how hurt a defence building is)
 		this.raids = [];      // raids on the march: { outpost, kind, target, dir, strength, left, warned }
 		this.nextOutpost = null;
+		this.strongholds = {}; // faction -> { stage, clears }
 	}
 
 	get raid() { return this.raids[0] || null; } // the first raid (kept for older code and tests)
 
 	// ---------- saving ----------
 	toJSON() {
-		return { outposts: this.outposts, held: this.held, damage: this.damage, raids: this.raids, nextOutpost: this.nextOutpost, routeBlocks: this.town.routeBlocks };
+		return { outposts: this.outposts, held: this.held, damage: this.damage, raids: this.raids, nextOutpost: this.nextOutpost, strongholds: this.strongholds, routeBlocks: this.town.routeBlocks };
 	}
 
 	load(saved) {
@@ -72,6 +78,56 @@ export default class War {
 		}
 		for (const d of DIRECTIONS) if (saved.routeBlocks && saved.routeBlocks[d] > 0) this.town.routeBlocks[d] = Math.min(ROUTE_BLOCK_ROUNDS, Math.floor(num(saved.routeBlocks[d])));
 		this.nextOutpost = Number.isFinite(saved.nextOutpost) ? saved.nextOutpost : null;
+		this.strongholds = {};
+		for (const [k, s] of Object.entries(saved.strongholds && typeof saved.strongholds === "object" ? saved.strongholds : {})) {
+			if (FACTIONS[k] && s) this.strongholds[k] = { stage: Math.min(STAGE_MULT.length - 1, Math.max(0, Math.floor(num(s.stage)))), clears: Math.max(0, Math.floor(num(s.clears))) };
+		}
+	}
+
+	// ---------- the faction strongholds ----------
+	strongholdInfo() {
+		const level = this.levelNow();
+		return Object.keys(FACTIONS).map((faction) => {
+			const s = this.strongholds[faction] || freshStronghold();
+			const strength = stageStrength(faction, s.stage, s.clears, level);
+			return {
+				faction, name: FACTIONS[faction].name, what: FACTIONS[faction].what, stage: s.stage, clears: s.clears, stages: STAGES[faction],
+				strength, text: describeStrength(strength, this.towers() > 0), locked: level < UNLOCK_LEVEL, unlock: UNLOCK_LEVEL,
+			};
+		});
+	}
+
+	attackStronghold(faction, share) {
+		if (!FACTIONS[faction]) return { ok: false, lines: ["Unknown stronghold."] };
+		const level = this.levelNow();
+		if (level < UNLOCK_LEVEL) return { ok: false, lines: [`You need level ${UNLOCK_LEVEL} before you can march on a stronghold.`] };
+		if (this.armyPower(share) <= 0) return { ok: false, lines: ["You have no army to send."] };
+		const s = this.strongholds[faction] || (this.strongholds[faction] = freshStronghold());
+		const strength = stageStrength(faction, s.stage, s.clears, level);
+		const result = this.battle(share, faction, strength, { youAttack: true });
+		const lines = [`Your army marched on ${STAGES[faction][s.stage].toLowerCase()} of ${FACTIONS[faction].name} (stage ${s.stage + 1} of ${STAGE_MULT.length}).`];
+		if (result.attackerWins) {
+			const prize = stageLoot(strength, s.stage);
+			this.reward(prize);
+			this.inventory.addBlood(prize.blood);
+			this.inventory.addFlesh(prize.flesh);
+			lines.push(`Victory! Loot: ${n0(prize.wood)} wood, ${n0(prize.iron)} iron, ${n0(prize.bronze)} bronze, ${n0(prize.gold)} gold, ${n0(prize.blood)} blood, ${n0(prize.flesh)} flesh and ${n0(prize.xp)} influence.`);
+			let weakened = 0;
+			for (const o of this.outposts) if (o.faction === faction) { o.strength = Math.max(1, o.strength * RAID_WEAKEN); weakened++; }
+			if (weakened) lines.push(`The outposts of ${FACTIONS[faction].name} are weaker now.`);
+			if (s.stage >= STAGE_MULT.length - 1) {
+				s.stage = 0; s.clears++;
+				for (const o of this.outposts) if (o.faction === faction) o.nextRaid += FINAL_DELAY_ROUNDS;
+				lines.push(`The stronghold is cleared! Their raids are delayed by ${Math.round(FINAL_DELAY_ROUNDS / 6)} minutes, but the faction rebuilds it stronger (round ${s.clears + 1}).`);
+			} else {
+				s.stage++;
+				lines.push(`Next: ${STAGES[faction][s.stage].toLowerCase()}.`);
+			}
+		} else {
+			lines.push("Defeat. The defenders held. Your army can try the same stage again.");
+		}
+		lines.push(result.lostText);
+		return { ok: true, won: result.attackerWins, lines };
 	}
 
 	// ---------- the map ----------
@@ -93,7 +149,7 @@ export default class War {
 
 	// ---------- the army ----------
 	armyPower(share = 1) {
-		return this.army.reduce((sum, u) => sum + u.vampire.ammount * (UNIT_POWER[u.key] || 0), 0) * share;
+		return this.army.reduce((sum, u) => sum + u.vampire.ammount * (UNIT_POWER[u.key] || 0) * (u.vampire.fed ?? 1), 0) * share; // fed: 0.5 while the unit starves
 	}
 	armyCount() { return this.army.reduce((sum, u) => sum + u.vampire.ammount, 0); }
 	// share of the army fights (1 = everybody); rate = how many of those die. Returns how many died.
@@ -106,6 +162,24 @@ export default class War {
 			lost += dead;
 		}
 		return lost;
+	}
+
+	// A real fight (js/army/battle.mjs). Applies your losses and returns the same shape resolveBattle did.
+	// youAttack: you march on them; otherwise the enemy attacks you.
+	battle(share, faction, strength, opts) {
+		const youAttack = Boolean(opts.youAttack);
+		const r = fight(this.army, share, faction, strength, { ...opts, rand: this.random });
+		let lost = 0;
+		const parts = [];
+		for (const u of this.army) {
+			const dead = Math.min(u.vampire.ammount, r.dead[u.key] || 0);
+			if (dead > 0) { u.vampire.ammount -= dead; lost += dead; parts.push(`${dead.toLocaleString("en-US")} ${UNIT_BY_KEY[u.key]?.name || u.key}`); }
+		}
+		const attackerWins = youAttack ? r.won : !r.won;
+		return {
+			attackerWins, attackerLoss: youAttack ? r.ownLoss : r.enemyLoss, defenderLoss: youAttack ? r.enemyLoss : r.ownLoss,
+			lost, lostText: parts.length ? `You lost ${lost.toLocaleString("en-US")} units (${parts.join(", ")}).` : "You lost no units.", seconds: r.seconds,
+		};
 	}
 
 	// ---------- defences ----------
@@ -335,10 +409,10 @@ export default class War {
 			defence = army * 0.7 + garrison;
 			what = r.kind === "familiars" ? "your familiars" : "your stores";
 		}
-		const result = resolveBattle(r.strength, defence, this.random);
+		const result = this.battle(r.kind === "route" ? 0.25 : 0.7, o.faction, r.strength, { ownGarrison: garrison });
 		const lines = [`${head} raided ${what} with strength ${describeStrength(r.strength, true)}.`,
 			`Defending: ${r.kind === "route" ? "the defences along the road" : "your army"} (power ${n0(defence)}).`];
-		const lost = this.loseUnits(r.kind === "route" ? 0.25 : 0.7, result.defenderLoss);
+		const lost = result.lost;
 		const survivors = r.strength * (1 - result.attackerLoss);
 		let title;
 		if (!result.attackerWins) {
@@ -373,7 +447,7 @@ export default class War {
 				lines.push(parts.length ? `The plunderers carried off ${parts.join(", ")}. Destroy their camp to take it back.` : "There was nothing worth stealing.");
 			}
 		}
-		lines.push(lost > 0 ? `Your army lost ${n0(lost)} units.` : "Your army lost no units.");
+		lines.push(result.lostText);
 		for (const line of lines) this.say(line);
 		this.alarm?.();
 		this.report?.(title, lines);
@@ -403,11 +477,11 @@ export default class War {
 		const garrison = this.garrisonOf(target) + covering.reduce((sum, id) => sum + this.garrisonOf(id), 0);
 		const defence = army + garrison;
 		const what = this.nameOf(target);
-		const result = resolveBattle(r.strength, defence, this.random);
+		const result = this.battle(1, o.faction, r.strength, { ownGarrison: garrison });
 		const lines = [`${cap1(f.name)} attacked your ${what} with strength ${describeStrength(r.strength, true)}.`,
 			`Defending: your army (power ${n0(army)})` + (garrison > 0 ? ` and garrisons (power ${n0(garrison)})` : "") + ".",
 		];
-		const lost = this.loseUnits(1, result.defenderLoss);
+		const lost = result.lost;
 		// A garrison that held is worn down a bit (a garrison that lost is handled below)
 		if (!result.attackerWins) for (const id of [target, ...covering]) if (this.garrisonOf(id) > 0) this.damage[id] = Math.min(1, (this.damage[id] || 0) + result.defenderLoss * 0.8);
 		const survivors = r.strength * (1 - result.attackerLoss);
@@ -435,7 +509,7 @@ export default class War {
 			o.strength += survivors * 0.5;
 			lines.push(`The raiders won and took your ${what}. It stops working until you retake it (click it on the map).`);
 		}
-		lines.push(lost > 0 ? `Your army lost ${n0(lost)} units.` : "Your army lost no units.");
+		lines.push(result.lostText);
 		for (const line of lines) this.say(line);
 		this.alarm?.();
 		this.report?.(title, lines);
@@ -486,8 +560,8 @@ export default class War {
 		const send = this.armyPower(share);
 		if (send <= 0) return { ok: false, lines: ["You have no vampires to send."] };
 		const f = FACTIONS[o.faction];
-		const result = resolveBattle(send, o.strength * 1.25, this.random); // a camp is easier to defend
-		const lost = this.loseUnits(share, result.attackerLoss);
+		const result = this.battle(share, o.faction, o.strength * 1.25, { youAttack: true }); // a camp is easier to defend
+		const lost = result.lost;
 		const lines = [`Your army (power ${Math.round(send).toLocaleString("en-US")}) attacked the outpost of ${f.name}.`];
 		if (result.attackerWins) {
 			this.setTile(id, 0);
@@ -500,7 +574,12 @@ export default class War {
 			if (this.onOutpostDestroyed) this.onOutpostDestroyed();
 			if (this.nextOutpost === null) this.nextOutpost = 40 + Math.floor(this.random() * 40);
 			// what the camp had stolen comes back
-			if (o.captives > 0) {
+			if (o.captives > 0 && this.drainCaptives && this.drainCaptives()) {
+				const n = o.captives;
+				this.inventory.addBlood(n * YIELD.captive.blood);
+				this.inventory.addFlesh(n * YIELD.captive.flesh);
+				lines.push(`${n0(n)} captives were drained in your blood extractors: ${n0(n * YIELD.captive.blood)} blood and ${n0(n * YIELD.captive.flesh)} flesh.`);
+			} else if (o.captives > 0) {
 				const room = Math.max(0, this.familiars.getMaxLimit() - this.familiars.ammount);
 				const back = Math.min(o.captives, room);
 				this.familiars.ammount += back; this.familiars.notWorking = (this.familiars.notWorking || 0) + back;
@@ -516,7 +595,7 @@ export default class War {
 			o.strength = Math.max(1, o.strength * (1 - result.defenderLoss));
 			lines.push(`Defeat. The camp held, but it is weaker now. Try again with a larger force.`);
 		}
-		lines.push(lost > 0 ? `You lost ${lost.toLocaleString("en-US")} units.` : "You lost no units.");
+		lines.push(result.lostText);
 		return { ok: true, won: result.attackerWins, lines };
 	}
 
@@ -525,8 +604,8 @@ export default class War {
 		if (!h) return { ok: false, lines: ["Nothing is held here."] };
 		const send = this.armyPower(share);
 		if (send <= 0) return { ok: false, lines: ["You have no vampires to send."] };
-		const result = resolveBattle(send, Math.max(1, h.garrison), this.random);
-		const lost = this.loseUnits(share, result.attackerLoss);
+		const result = this.battle(share, FACTION_OF(this, h), Math.max(1, h.garrison), { youAttack: true });
+		const lost = result.lost;
 		const lines = [`Your army (power ${Math.round(send).toLocaleString("en-US")}) attacked the raiders holding your building.`];
 		if (result.attackerWins) {
 			this.restore(id);
@@ -535,7 +614,7 @@ export default class War {
 			h.garrison = Math.max(1, h.garrison * (1 - result.defenderLoss));
 			lines.push("Defeat. The raiders held on.");
 		}
-		lines.push(lost > 0 ? `You lost ${lost.toLocaleString("en-US")} units.` : "You lost no units.");
+		lines.push(result.lostText);
 		return { ok: true, won: result.attackerWins, lines };
 	}
 

@@ -3,7 +3,7 @@ import Familiar from './Familiar.js';
 export default class Inventory{
     constructor(){
         this.items = {
-            blood: 10,
+            blood: 100,
             humanFood: 10,
             wood: 30,
             iron: 0,

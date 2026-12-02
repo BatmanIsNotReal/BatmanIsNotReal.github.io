@@ -11,6 +11,9 @@ import BloodTemple from './buildings/BloodTemple.js';
 import Defence from './buildings/Defence.js';
 import FishingPier from './buildings/FishingPier.js';
 import Tenement from './buildings/Tenement.js';
+import Crypt from './buildings/Crypt.js';
+import BloodExtractor, { YIELD, bodiesPerRound } from './buildings/BloodExtractor.js';
+import { cryptRoom } from '../army/units.mjs';
 import BloodFarm, { ANIMALS, DEFAULT_ANIMAL, farmOutput } from './buildings/BloodFarm.js';
 import { analyseTrade, ROAD_TYPES } from '../trade/routes.mjs';
 import { UPGRADABLE, MAX_LEVEL, ROOM_PER_LEVEL, outputMultiplier, costFor, effectText } from './BuildingUpgrades.js';
@@ -30,7 +33,7 @@ export const UPKEEP_ROUNDS = 6;
 const UPKEEP = {
     1: { wood: 2 }, 4: { wood: 3 }, 5: { wood: 3 }, 7: { wood: 3 }, 8: { stone: 5 },
     10: { wood: 3 }, 11: { wood: 5 }, 12: { stone: 6 }, 15: { wood: 5 }, 16: { wood: 8 }, 18: { wood: 6 },
-    22: { wood: 4 }, 23: { stone: 6 }, 24: { wood: 8 },
+    22: { wood: 4 }, 23: { stone: 6 }, 24: { wood: 8 }, 25: { wood: 10 }, 26: { wood: 10 },
     17: { stone: 1 }, 19: { stone: 1, wood: 2 }, 20: { stone: 1 }, 21: { stone: 1 },
 };
 const UPKEEP_LEVEL_FACTOR = 0.2;
@@ -48,6 +51,7 @@ export default class Town{
         }
         this.routeBlocks = {}; // direction -> rounds left that highwaymen keep a trade route shut (set by the war)
         this.neglected = new Set(); // tile ids of buildings in disrepair (unpaid upkeep)
+        this.extractor = { idle: false, captives: false }; // what the blood extractors drain (chosen in their menu)
         this.farmAnimals = {}; // blood farms: tile id -> animal (no entry = rats)
         this.tileLevels = {}; // upgrade level of the buildings: tile id -> 1..10 (no entry = level 0)
         this.Buildings ={
@@ -70,6 +74,8 @@ export default class Town{
             Held: new Rock("Held by the enemy", "a building taken by raiders", 0, '../../../src/heldtile.png'),
             Forest: new Forest("Forest", "a forest", 0, '../../../src/forest.png'),
             BloodFarm: new BloodFarm("Blood farm", "a pen of animals that makes blood and flesh", '../../../src/bloodfarm.png', { wood: 1500, iron: 200, bronze: 50, gold: 5 }, 5, 24),
+            BloodExtractor: new BloodExtractor("Blood extractor", "drains idle familiars, captives and sacrificed units into blood and flesh", '../../../src/bloodextractor.png', { wood: 800, iron: 150, bronze: 30, gold: 3 }, 3, 26),
+            Crypt: new Crypt("Crypt", "where your army lives: units can only be trained with room in a crypt", '../../../src/crypt.png', { wood: 500, iron: 50, bronze: 0, gold: 0 }, 0, 25),
             Tenement: new Tenement("Tenement", "a stone block of flats with room for many familiars", 24, '../../../src/tenement.png', { wood: 600, stone: 400, iron: 60, gold: 5 }),
             Hut: new Hut("Hut", "a small hut", 4, '../../../src/smallHut.png', 100),
             Mine: new Mine("Mine", "a mine", 10, '../../../src/mine.png', 1000, 10),
@@ -423,6 +429,8 @@ export default class Town{
             22: B.FishingPier,
             23: B.Tenement,
             24: B.BloodFarm,
+            25: B.Crypt,
+            26: B.BloodExtractor,
         }[type]?.imgsrc;
     }
 
@@ -464,7 +472,7 @@ export default class Town{
         if (!saved || typeof saved !== "object" || !(savedWidth > 0)) return;
         for (const [name, type] of Object.entries(saved)){
             const match = /^tile(\d+)$/.exec(name);
-            if (!match || !Number.isInteger(type) || type < 0 || type > 24) continue;
+            if (!match || !Number.isInteger(type) || type < 0 || type > 26) continue;
             const index = Number(match[1]);
             const row = Math.floor(index / savedWidth);
             const col = index % savedWidth;
@@ -674,6 +682,10 @@ export default class Town{
             lines.push("about " + perMinute(0.251 * avg(6 * gain, 20 * gain)) + " stone");
             lines.push("about " + perMinute(0.101 * avg(5 * gain, 20 * gain)) + " bronze");
             lines.push("about " + perMinute(0.026 * avg(2 * gain, 12 * gain)) + " gold");
+        } else if (type === 25){
+            lines.push("room for " + cryptRoom(level) + " places in the army");
+        } else if (type === 26){
+            lines.push("drains " + bodiesPerRound(level) + (bodiesPerRound(level) === 1 ? " body" : " bodies") + " every 10 seconds");
         } else if (type === 24){
             const out = farmOutput(this.animalOf(id), level);
             lines.push(ANIMALS[this.animalOf(id)].name.toLowerCase() + ": " + (Math.round(out.blood * 60 * 10) / 10).toLocaleString("en-US") + " blood and " + (Math.round(out.flesh * 60 * 10) / 10).toLocaleString("en-US") + " flesh");
@@ -799,6 +811,11 @@ export default class Town{
             leaves: { Mine: 3, LumberMill: 6, FishingPier: 2 }[key] ?? 0,
             blocked: null,
         };
+        if (key === "Crypt" && this.armySlots){
+            let others = 0;
+            for (const id in this.tiles) if (id !== tileId && this.tiles[id] === 25 && !this.neglected.has(id)) others += cryptRoom(this.tileLevels[id] || 0);
+            if (this.armySlots() > others) info.blocked = "Your army takes " + this.armySlots() + " places, but without this crypt there would be room for only " + others + ". Make room first.";
+        }
         if (roomAfter < familiar.ammount){
             info.blocked = "You have " + familiar.ammount + " familiars, but without this building there would be room for only "
                 + roomAfter + ". Free up room first.";
@@ -823,6 +840,67 @@ export default class Town{
         const message = "You demolished your " + info.name.toLowerCase() + (back ? " and recovered " + back + "." : ".");
         if (updatebox) updatebox.townUpdatesAdd(message, document);
         return { ok: true, message };
+    }
+
+    // ---------- The army's room ----------
+    // The places the working crypts give (big units take several places each)
+    armyCapacity(){
+        let room = 0;
+        for (const id in this.tiles) if (this.tiles[id] === 25 && !this.neglected.has(id)) room += cryptRoom(this.tileLevels[id] || 0);
+        return room;
+    }
+
+    // What the blood farms make per second together: { blood, flesh }
+    farmRates(){
+        const total = { blood: 0, flesh: 0 };
+        for (const id in this.tiles){
+            if (this.tiles[id] !== 24 || this.neglected.has(id)) continue;
+            const out = farmOutput(this.animalOf(id), this.tileLevels[id] || 0);
+            total.blood += out.blood;
+            total.flesh += out.flesh;
+        }
+        return total;
+    }
+
+    // ---------- Blood extractors ----------
+    // How many extractors work, and how many bodies they handle every round together
+    extractorCount(){
+        let n = 0;
+        for (const id in this.tiles) if (this.tiles[id] === 26 && !this.neglected.has(id)) n++;
+        return n;
+    }
+    extractorBodies(){
+        let n = 0;
+        for (const id in this.tiles) if (this.tiles[id] === 26 && !this.neglected.has(id)) n += bodiesPerRound(this.tileLevels[id] || 0);
+        return n;
+    }
+    // What the extractor menu shows (null on any other tile)
+    extractorInfo(id){
+        if (this.tiles[id] !== 26) return null;
+        return {
+            bodies: this.extractorBodies(), working: this.extractorCount(),
+            options: [
+                { key: "idle", on: this.extractor.idle, label: "Drain idle familiars", text: YIELD.familiar.blood + " blood and " + YIELD.familiar.flesh + " flesh each. The familiar dies." },
+                { key: "captives", on: this.extractor.captives, label: "Drain captives", text: "Captives of destroyed outposts give " + YIELD.captive.blood + " blood and " + YIELD.captive.flesh + " flesh each, instead of going free." },
+            ],
+            note: "Units of your army can be sacrificed one by one in the Army pop-up.",
+        };
+    }
+    setExtractor(key, on){
+        if (!(key in this.extractor)) return { ok: false, message: "Unknown setting." };
+        this.extractor[key] = Boolean(on);
+        return { ok: true, message: on ? "The extractors will drain them." : "The extractors leave them alone." };
+    }
+    // Once per round: drains idle familiars (if chosen)
+    runExtractors(inv, document, updatebox, familiar){
+        if (!this.extractor.idle) return;
+        const n = Math.min(this.extractorBodies(), familiar.notWorking, familiar.ammount);
+        if (n <= 0) return;
+        familiar.ammount -= n;
+        familiar.notWorking -= n;
+        inv.addBlood(n * YIELD.familiar.blood);
+        inv.addFlesh(n * YIELD.familiar.flesh);
+        if (updatebox) updatebox.townUpdatesAdd("Your blood extractors drained " + n + (n === 1 ? " idle familiar" : " idle familiars") + " into " + n * YIELD.familiar.blood + " blood and " + n * YIELD.familiar.flesh + " flesh.", document);
     }
 
     // ---------- Blood farm animals ----------
@@ -916,6 +994,7 @@ export default class Town{
             for (const id in this.tiles) if (this.tiles[id] === 24 && !this.neglected.has(id)) farms.push({ animal: this.animalOf(id), level: this.tileLevels[id] || 0 });
             this.Buildings.BloodFarm.updateTen(inv, document, updatebox, farms);
         }
+        this.runExtractors(inv, document, updatebox, familiar);
         run(this.Buildings.LumberMill, 7, (levels) => this.Buildings.LumberMill.updateTen(inv, document, updatebox, levels));
     }
 

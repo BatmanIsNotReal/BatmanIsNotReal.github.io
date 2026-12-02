@@ -120,6 +120,56 @@ export default class WarMenu {
 		this.options.onChange();
 	}
 
+	// ----- the faction strongholds -----
+	openStrongholds() {
+		const { war } = this.options;
+		this.current = null;
+		this.clear("Faction strongholds");
+		this.line("Every faction has a home with five stages. Win a stage to take its loot (including blood and flesh) and weaken that faction's outposts. Clear all five and their raids stop for a while, but the stronghold comes back stronger. Defeats cost units but the stage stays where it is.");
+		this.line(`Your army: power ${Math.round(war.armyPower()).toLocaleString("en-US")}.`);
+		for (const s of war.strongholdInfo()) {
+			const box = this.document.createElement("div");
+			box.className = "stronghold";
+			const head = this.document.createElement("p");
+			head.innerHTML = "";
+			const b = this.document.createElement("b");
+			b.textContent = s.name + (s.clears > 0 ? ` (cleared ${s.clears}x)` : "");
+			head.append(b);
+			box.append(head);
+			const map = this.document.createElement("p");
+			map.textContent = s.stages.map((n, i) => (i < s.stage ? "\u25CF " : i === s.stage ? "\u25B6 " : "\u25CB ") + n).join("  \u2192  ");
+			box.append(map);
+			const info = this.document.createElement("p");
+			info.textContent = s.locked ? `Locked until level ${s.unlock}.` : `Next: ${s.stages[s.stage]} - defenders of strength ${s.text}${war.towers() > 0 ? "" : " (build a watch tower to see exactly)"}.`;
+			box.append(info);
+			if (!s.locked) {
+				const row = this.document.createElement("div");
+				row.className = "cave-actions war-actions";
+				for (const [share, label] of SHARES) {
+					const ratio = (war.armyPower() * share) / Math.max(1, s.strength);
+					const odds = ratio >= 1.6 ? "good odds" : ratio >= 0.85 ? "an even fight" : "poor odds";
+					const button = this.document.createElement("button");
+					button.type = "button"; button.className = "button";
+					button.textContent = `${label} (${odds})`;
+					button.disabled = war.armyPower() <= 0;
+					button.addEventListener("click", () => {
+						const result = war.attackStronghold(s.faction, share);
+						this.options.onChange();
+						this.openStrongholds();
+						const p = this.document.createElement("p");
+						p.className = "stronghold-result";
+						p.textContent = result.lines.join(" ");
+						this.body.prepend(p);
+					});
+					row.append(button);
+				}
+				box.append(row);
+			}
+			this.body.append(box);
+		}
+		this.closeButton();
+	}
+
 	openOutpost(id) {
 		const { war } = this.options;
 		const info = war.outpostInfo(id);

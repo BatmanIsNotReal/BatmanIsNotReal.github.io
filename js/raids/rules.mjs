@@ -1,3 +1,5 @@
+import { UNIT_POWER } from "../army/units.mjs";
+
 // The rules of the war: pure numbers, no page and no saved state, so they can be tested alone.
 // Everything is measured in "power". All the numbers here are first guesses, meant to be tuned.
 
@@ -7,11 +9,8 @@ export const FORT_RADIUS = 8;            // tiles around a fort that it protects
 export const STRENGTH_FLOOR_LEVEL = 5;   // no outposts before this player level
 export const GRACE_ROUNDS = 30;          // the first outpost appears this long after the conditions are met
 
-// What each of your units is worth in a battle (the stronger the vampire, the more)
-export const UNIT_POWER = {
-	mosquito: 1, vampireRat: 2, vampireBat: 3, bloodHound: 8, vampireSlave: 20, nightWalker: 50,
-	badabook: 120, draugr: 300, strigoi: 700, vampireMaster: 1800, vampireElder: 4500, bloodDemon: 11000, bloodLeviathan: 27000,
-};
+// What each of your units is worth in a battle: see js/army/units.mjs
+export { UNIT_POWER };
 
 // Raids come about twice as often as they used to: roughly every 5 to 14 minutes per outpost
 export const FACTIONS = {

@@ -324,3 +324,24 @@ body.map-window .map-scroll {
 .animal-options { display: flex; flex-direction: column; gap: 0.35rem; }
 .animal-option { text-align: left; }
 .animal-option.animal-current { outline: 2px solid var(--gold); }
+
+/* The army pop-up (js/army/ArmyShop.js) */
+.unit-shop { text-align: left; }
+.army-summary { font-weight: bold; margin: 0 0 0.4rem; }
+.army-message { min-height: 1.2em; margin: 0 0 0.6rem; }
+.army-good { color: #8fe08f; }
+.army-bad { color: #ff8a8a; }
+.army-class-title { margin: 0.8rem 0 0.4rem; color: var(--gold); border-bottom: 2px solid var(--line); padding-bottom: 0.2rem; }
+.army-units { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.6rem; }
+.unit-row { border: 2px solid var(--line); padding: 0.5rem 0.6rem; }
+.unit-row p { margin: 0.2rem 0; font-size: 0.85rem; }
+.unit-head { display: flex; justify-content: space-between; align-items: baseline; }
+.unit-text { opacity: 0.8; }
+.unit-buy { margin-top: 0.3rem; }
+#vampiresModal .popup-content { width: min(96vw, 64rem); max-height: 90vh; overflow-y: auto; }
+.army-summary { font-size: 0.95rem; }
+.unit-row p { font-size: 0.8rem; }
+.unit-sacrifice { margin-left: 0.4rem; }
+.stronghold { margin: 0.8rem 0; padding: 0.6rem; border: 1px solid var(--bone, #ccc); }
+.stronghold-result { padding: 0.5rem; background: rgba(150, 20, 30, 0.25); }
+#strongholdButton { margin: 0.4rem 0; }
