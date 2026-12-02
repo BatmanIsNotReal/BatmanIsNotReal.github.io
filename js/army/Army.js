@@ -13,6 +13,7 @@ export default class Army {
 	constructor() {
 		this.stacks = Object.fromEntries(UNITS.map((u) => [u.key, new UnitStack()]));
 		this.starving = { blood: false, flesh: false };
+		this.formation = "classic"; // how the army lines up in battle (battle.mjs: FORMATIONS)
 	}
 
 	// The list the war works with: [{ key, vampire }] (the stack has `ammount`, like the old vampires)

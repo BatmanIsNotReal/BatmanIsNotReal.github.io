@@ -9,13 +9,41 @@
 //   - normal melee units go for the enemy's melee front line first; FAST melee units (speed 8+) slip past it and
 //     go for the ranged units first; ranged units pick the most dangerous group.
 //   - speed sets the pace of melee units (slow units hit less often than fast ones); ranged ground units have none.
+//   - siege units (huge trolls) are out of reach of fast melee units and hit the walls and defenders (the garrison group) four times as hard.
 //   - Shamans heal the most wounded group; Conjurers call draugrs (melee and archers) to fight for their side.
 import { UNIT_BY_KEY, powerOf } from "./units.mjs";
+import { weatherDeal, weatherTaken, rages, RAGE_CONTROL_PER_MAGE_SHARE } from "./weather.mjs";
+
+// Formations: how an army lines up. Classic is the baseline; the others trade one strength for another.
+//   Defensive: archers and mages shoot from behind the melee line (+10% ranged damage for the first 10 seconds) and
+//              fast melee units cannot slip past the line for the first 5 seconds; the melee line hits 15% less.
+//   Aggressive: melee hits hard (+30%), flyers (+15%), the ranged rear less (-10%); everybody takes 5% more damage.
+export const FORMATIONS = {
+	classic: { name: "Classic", text: "Melee in front, ranged behind, flyers above. No bonuses and no weaknesses. The enemy bandits fight Aggressive, the Clan of the Pale Moon Defensive, the Gnarlmaw Nest Classic." },
+	defensive: { name: "Defensive", text: "Ranged units shoot from behind the melee line: +10% ranged damage for the first 10 seconds and fast melee units cannot slip past the line for 5 seconds. The melee line hits 15% less. Best for armies with many archers and mages." },
+	aggressive: { name: "Aggressive", text: "Melee charges in: +30% melee and +15% flying damage, -10% ranged damage, and every unit takes 5% more damage. Best for armies of mostly melee units." },
+};
+export const DEFENSIVE_VOLLEY_SECONDS = 10;
+export const DEFENSIVE_SCREEN_SECONDS = 5;
+// the formation each faction fights in
+export const FACTION_FORMATION = { bandits: "aggressive", nest: "classic", clan: "defensive" };
+
+function dealMult(form, g, seconds) {
+	if (form === "defensive") return g.ranged ? (seconds <= DEFENSIVE_VOLLEY_SECONDS ? 1.1 : 1) : g.flying ? 1 : 0.85;
+	if (form === "aggressive") return g.ranged ? 0.9 : g.flying ? 1.15 : 1.3;
+	return 1;
+}
+function takenMult(form, g) {
+	if (form === "defensive") return 1;
+	if (form === "aggressive") return 1.05;
+	return 1;
+}
 
 export const MAX_SECONDS = 90;
 export const SUMMON_EVERY = 4;     // seconds between two summonings
 export const SUMMONS_PER_CONJURER = 4;
 export const HEAL_SHARE = 0.01;    // a shaman heals this share of the group's full health every second
+export const SIEGE_WALL_MULT = 4;   // siege units hit walls and defenders (the "garrison" group) this much harder
 export const WINNER_RECOVERY = 0.3; // share of the dead of the winning side that turn out to be only wounded
 
 export function makeGroup(def, n, fed = 1) {
@@ -23,7 +51,7 @@ export function makeGroup(def, n, fed = 1) {
 	const f = fed >= 1 ? 1 : Math.sqrt(fed);
 	const hp = def.hp * f;
 	return {
-		key: def.key, name: def.name, hp, attack: def.attack * f, speed: def.speed ?? null,
+		key: def.key, name: def.name, cls: def.class || "", hp, attack: def.attack * f, speed: def.speed ?? null,
 		ranged: Boolean(def.ranged), flying: Boolean(def.flying), support: def.support || null, power: def.power,
 		n, n0: n, pool: n * hp, summoned: false,
 	};
@@ -35,7 +63,7 @@ const pace = (g) => (g.speed === null ? 1 : 0.7 + 0.06 * g.speed);
 const threat = (g) => alive(g) * g.attack;
 
 // Who this group attacks (null: nobody it can reach)
-function pickTarget(attacker, enemies, rand) {
+function pickTarget(attacker, enemies, rand, screened = false, raging = false) {
 	const live = enemies.filter((g) => alive(g) > 0);
 	if (!live.length) return null;
 	let pool;
@@ -44,9 +72,10 @@ function pickTarget(attacker, enemies, rand) {
 	} else {
 		const ground = live.filter((g) => !g.flying);
 		if (!ground.length) return null;
-		if ((attacker.speed ?? 0) >= 8) pool = ground.filter((g) => g.ranged).length ? ground.filter((g) => g.ranged) : ground;
+		if ((attacker.speed ?? 0) >= 8 && !screened) { const back = ground.filter((g) => g.ranged && g.support !== "siege"); pool = back.length ? back : ground; } // siege units stand too far back to be reached
 		else pool = ground.filter((g) => !g.ranged).length ? ground.filter((g) => !g.ranged) : ground;
 	}
+	if (raging) return pool[Math.floor(rand() * pool.length)]; // blood rage: any target will do
 	let best = null;
 	for (const g of pool) if (!best || threat(g) > threat(best) * (0.98 + 0.04 * rand())) best = g;
 	return best;
@@ -59,12 +88,21 @@ function shuffle(list, rand) {
 }
 
 // sideA and sideB: arrays of groups. Returns { winner: "a" | "b", seconds }
-export function simulate(sideA, sideB, rand = Math.random) {
+export function simulate(sideA, sideB, rand = Math.random, forms = {}, weather = null) {
+	const form = { a: forms.a || "classic", b: forms.b || "classic" };
 	const teams = { a: sideA, b: sideB };
 	const enemyOf = (team) => (team === "a" ? sideB : sideA);
 	for (const g of sideA) g.team = "a";
 	for (const g of sideB) g.team = "b";
 	let quiet = 0, seconds = 0;
+	// mages calm the blood rage: the bigger their share of a side's power, the fewer of its raging units run wild
+	const control = {};
+	for (const team of ["a", "b"]) {
+		const side = teams[team].filter((g) => !g.summoned);
+		const total = side.reduce((s, g) => s + g.n0 * g.power, 0) || 1;
+		const mages = side.filter((g) => g.cls === "mage").reduce((s, g) => s + g.n0 * g.power, 0);
+		control[team] = Math.min(0.8, (mages / total) * RAGE_CONTROL_PER_MAGE_SHARE);
+	}
 	const summonCount = { a: 0, b: 0 };
 	const summons = (team) => {
 		const list = teams[team];
@@ -89,13 +127,18 @@ export function simulate(sideA, sideB, rand = Math.random) {
 				}
 			}
 			// attacking
-			let damage = alive(g) * g.attack * pace(g);
+			let damage = alive(g) * g.attack * pace(g) * dealMult(form[g.team], g, seconds) * weatherDeal(weather, g);
+			const enemyTeam = g.team === "a" ? "b" : "a";
+			const screened = form[enemyTeam] === "defensive" && seconds <= DEFENSIVE_SCREEN_SECONDS;
 			for (let step = 0; step < 8 && damage > 1e-9; step++) {
-				const target = pickTarget(g, enemyOf(g.team), rand);
+				const wild = rages(weather, g) && rand() < 1 - control[g.team];
+				const target = pickTarget(g, enemyOf(g.team), rand, screened, wild);
 				if (!target) break;
-				const hit = Math.min(damage, target.pool);
-				target.pool -= hit;
-				damage -= hit;
+				const taken = takenMult(form[enemyTeam], target) * weatherTaken(weather, target);
+				const mult = g.support === "siege" && target.key === "garrison" ? SIEGE_WALL_MULT : 1;
+				const hit = Math.min(damage * mult, target.pool / taken);
+				target.pool -= hit * taken;
+				damage -= hit / mult;
 				dealt += hit;
 			}
 		}
@@ -164,7 +207,7 @@ export function enemyForce(faction, strength, garrisonPower = 0) {
 	const tier = Math.max(1, Math.ceil(strength / 200));
 	const groups = [];
 	for (const [name, hp, attack, speed, ranged, flying, share] of list) {
-		const def = { key: "e_" + name, name, hp: hp * tier, attack: attack * tier, speed, ranged: Boolean(ranged), flying: Boolean(flying), support: null };
+		const def = { key: "e_" + name, name, class: faction === "clan" ? "vampirical" : "other", hp: hp * tier, attack: attack * tier, speed, ranged: Boolean(ranged), flying: Boolean(flying), support: null };
 		def.power = powerOf(def);
 		const n = Math.max(1, Math.round((strength * share) / def.power));
 		groups.push(makeGroup(def, n));
@@ -186,12 +229,12 @@ export function armyGroups(army, share = 1) {
 
 // Fights your army against an enemy force. ownGarrison / enemyGarrison: power of defenders (stone walls) on each side.
 // youAttack: true when you are the attacker (only decides ties). Returns { won, ownLoss, enemyLoss, dead, seconds }
-export function fight(army, share, faction, strength, { ownGarrison = 0, enemyGarrison = 0, youAttack = false, rand = Math.random } = {}) {
+export function fight(army, share, faction, strength, { ownGarrison = 0, enemyGarrison = 0, walls = 0, youAttack = false, rand = Math.random, formation = "classic", weather = null } = {}) {
 	const own = armyGroups(army, share);
 	if (ownGarrison > 0) own.push(makeGroup(GARRISON_UNIT, Math.max(1, Math.round(ownGarrison / GARRISON_UNIT.power))));
-	const enemy = enemyForce(faction, strength, enemyGarrison);
+	const enemy = enemyForce(faction, strength, enemyGarrison + walls);
 	if (!own.length) return { won: false, ownLoss: 1, enemyLoss: 0, dead: {}, seconds: 0 };
-	const r = simulate(own, enemy, rand);
+	const r = simulate(own, enemy, rand, { a: FORMATIONS[formation] ? formation : "classic", b: FACTION_FORMATION[faction] || "classic" }, weather);
 	let won = r.winner === "a";
 	if (r.seconds >= MAX_SECONDS && Math.abs(r.fractionA - r.fractionB) < 0.02) won = !youAttack;
 	const real = own.filter((g) => g.key !== "garrison");

@@ -47,6 +47,7 @@ export const UNITS = [
 	unit("hugeBat", "Huge bat", "monstrous", "flyer", { hp: 24, attack: 16, speed: 10, flying: true }, null, { flesh: 70 }, "Very fast and fragile. Cannot be hit by melee units while it is in the air. Best in high numbers."),
 	unit("werewolf", "Werewolf", "monstrous", "fast bruiser", { hp: 1000, attack: 640, speed: 9 }, null, { flesh: 3000, iron: 40, bronze: 10 }, "Fast, tough and hits hard. Exceptional in numbers, but expensive.", 2),
 	unit("nightwalker", "Nightwalker", "monstrous", "colossus", { hp: 12000, attack: 3000, speed: 1 }, null, { flesh: 20000, bronze: 50, gold: 25 }, "A huge undead monster powered by blood magic. Exceptional health and attack, but very slow and very expensive.", 5),
+	unit("hugeTroll", "Huge troll", "monstrous", "siege", { hp: 2500, attack: 900, ranged: true, role: "siege" }, null, { flesh: 25000, iron: 300, bronze: 100, gold: 40 }, "A siege monster that hurls boulders from far behind the lines. Fast units cannot reach it, and it smashes walls and defenders four times as hard, so storming camps and strongholds costs far fewer lives. Very expensive.", 6),
 	// Vampirical
 	unit("commonVampire", "Common vampire", "vampirical", "melee", { hp: 48, attack: 12, speed: 5 }, null, { blood: 60 }, "The average vampire: low health and attack, medium speed."),
 	unit("elderVampire", "Elder vampire", "vampirical", "melee", { hp: 280, attack: 280, speed: 5 }, null, { blood: 900, iron: 25, bronze: 5 }, "A vampire of age and experience: medium health, attack and speed."),

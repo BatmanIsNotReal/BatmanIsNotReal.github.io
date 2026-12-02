@@ -1,4 +1,5 @@
 import { UNITS, CLASSES, upkeepOf, influenceOf, sacrificeOf } from "./units.mjs";
+import { FORMATIONS } from "./battle.mjs";
 import formatNumber from "../formatNumber.js";
 
 const small = (value) => (value < 10 ? String(Math.round(value * 100) / 100) : formatNumber(Math.round(value)));
@@ -7,7 +8,8 @@ const LABELS = { blood: "blood", flesh: "flesh", iron: "iron", bronze: "bronze",
 // The army pop-up: all the units by class, what they can do, what they cost and eat, and a button to train them.
 export default class ArmyShop {
 	// getCapacity(): the room the crypts give;  onBuy(key): trains one (returns { ok, message })
-	constructor(container, army, inventory, { getCapacity, onBuy, canSacrifice = () => false, onSacrifice = null }) {
+	constructor(container, army, inventory, { getCapacity, onBuy, canSacrifice = () => false, onSacrifice = null, onFormation = null }) {
+		this.onFormation = onFormation;
 		this.container = container;
 		this.army = army;
 		this.inventory = inventory;
@@ -31,6 +33,21 @@ export default class ArmyShop {
 		this.summary = this.element("p", "army-summary");
 		this.message = this.element("p", "army-message");
 		this.container.append(this.summary, this.message);
+		// the formation the army fights in
+		const form = this.element("section", "army-formation");
+		form.append(this.element("h4", "army-class-title", "Formation"));
+		const buttons = this.element("div", "formation-buttons");
+		this.formationText = this.element("p", "unit-text");
+		this.formationButtons = {};
+		for (const [key, f] of Object.entries(FORMATIONS)) {
+			const b = this.element("button", "unit-buy formation-button", f.name);
+			b.type = "button";
+			b.addEventListener("click", () => { this.army.formation = key; if (this.onFormation) this.onFormation(key); this.refresh(); });
+			this.formationButtons[key] = b;
+			buttons.append(b);
+		}
+		form.append(buttons, this.formationText);
+		this.container.append(form);
 		for (const [classKey, cls] of Object.entries(CLASSES)) {
 			const group = this.element("section", "army-class");
 			group.append(this.element("h4", "army-class-title", cls.name + " (" + cls.text + ")"));
@@ -83,6 +100,8 @@ export default class ArmyShop {
 	// Brings the numbers up to date (called whenever the game updates its display)
 	refresh() {
 		const army = this.army, capacity = this.getCapacity();
+		for (const [key, b] of Object.entries(this.formationButtons)) b.classList.toggle("formation-chosen", army.formation === key);
+		this.formationText.textContent = (FORMATIONS[army.formation] || FORMATIONS.classic).text;
 		const eats = army.upkeepPerSecond();
 		this.summary.textContent = "Army: " + formatNumber(army.total()) + " units · power " + formatNumber(Math.round(army.power()))
 			+ " · room " + army.slotsUsed() + " of " + capacity

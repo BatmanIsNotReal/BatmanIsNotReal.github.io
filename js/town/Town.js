@@ -19,7 +19,7 @@ import { analyseTrade, ROAD_TYPES } from '../trade/routes.mjs';
 import { UPGRADABLE, MAX_LEVEL, ROOM_PER_LEVEL, outputMultiplier, costFor, effectText } from './BuildingUpgrades.js';
 
 // Tile types of the defences, and what they are called in this.Buildings
-const DEFENCE_KEYS = { 10: "WatchTower", 11: "GuardOutpost", 12: "Fort" };
+const DEFENCE_KEYS = { 10: "WatchTower", 11: "GuardOutpost", 12: "Fort", 27: "PatrolCamp", 28: "CaravanOutpost" };
 
 // Roads on different ground: what each is built on (tile type) and what is left when it is taken up
 const PIER_MIN_WATER = 40; // a lake has to be at least this big (tiles) for a fishing pier
@@ -33,7 +33,7 @@ export const UPKEEP_ROUNDS = 6;
 const UPKEEP = {
     1: { wood: 2 }, 4: { wood: 3 }, 5: { wood: 3 }, 7: { wood: 3 }, 8: { stone: 5 },
     10: { wood: 3 }, 11: { wood: 5 }, 12: { stone: 6 }, 15: { wood: 5 }, 16: { wood: 8 }, 18: { wood: 6 },
-    22: { wood: 4 }, 23: { stone: 6 }, 24: { wood: 8 }, 25: { wood: 10 }, 26: { wood: 10 },
+    22: { wood: 4 }, 23: { stone: 6 }, 24: { wood: 8 }, 25: { wood: 10 }, 26: { wood: 10 }, 27: { wood: 2 }, 28: { wood: 8, humanFood: 6 },
     17: { stone: 1 }, 19: { stone: 1, wood: 2 }, 20: { stone: 1 }, 21: { stone: 1 },
 };
 const UPKEEP_LEVEL_FACTOR = 0.2;
@@ -61,6 +61,8 @@ export default class Town{
             Cave: new Rock("Cave", "an entrance to the underground", 0, '../../../src/cave.png'),
             WatchTower: new Defence("Watch tower", "warns you before a raid arrives", '../../../src/watchtower.png', { wood: 300, iron: 100, bronze: 0, gold: 0 }, 3, 10),
             GuardOutpost: new Defence("Guard outpost", "turns raids back and weakens raiders", '../../../src/guardoutpost.png', { wood: 1000, iron: 400, bronze: 100, gold: 0 }, 10, 11),
+            PatrolCamp: new Defence("Patrol camp", "patrols the land: turns a few raids back and weakens raiders slightly", '../../../src/patrolcamp.png', { wood: 250, iron: 60, bronze: 0, gold: 0 }, 2, 27),
+            CaravanOutpost: new Defence("Caravan outpost", "a rest place for caravans on a trade route: more gold", '../../../src/caravan.png', { wood: 2500, iron: 800, bronze: 150, gold: 25 }, 8, 28),
             Fort: new Defence("Fort", "a garrison that protects the buildings around it", '../../../src/fort.png', { wood: 5000, iron: 3000, bronze: 1000, gold: 150 }, 40, 12),
             Tavern: new Defence("Tavern", "a place where every player can meet", '../../../src/tavern.png', { wood: 3000, iron: 1500, bronze: 300, gold: 50 }, 0, 15),
             Mansion: new Defence("Mansion", "your private house, open to visitors", '../../../src/mansion.png', { wood: 20000, iron: 10000, bronze: 3000, gold: 300 }, 0, 16),
@@ -431,6 +433,8 @@ export default class Town{
             24: B.BloodFarm,
             25: B.Crypt,
             26: B.BloodExtractor,
+            27: B.PatrolCamp,
+            28: B.CaravanOutpost,
         }[type]?.imgsrc;
     }
 
@@ -472,7 +476,7 @@ export default class Town{
         if (!saved || typeof saved !== "object" || !(savedWidth > 0)) return;
         for (const [name, type] of Object.entries(saved)){
             const match = /^tile(\d+)$/.exec(name);
-            if (!match || !Number.isInteger(type) || type < 0 || type > 26) continue;
+            if (!match || !Number.isInteger(type) || type < 0 || type > 28) continue;
             const index = Number(match[1]);
             const row = Math.floor(index / savedWidth);
             const col = index % savedWidth;
@@ -527,7 +531,7 @@ export default class Town{
             return false;
         }
         // a defence can also stand right on a road tile: that protects the trade route the most
-        const onRoad = ROAD_TYPES.includes(this.tiles[id]) && ["WatchTower", "GuardOutpost", "Fort"].includes(key);
+        const onRoad = ROAD_TYPES.includes(this.tiles[id]) && ["WatchTower", "GuardOutpost", "Fort", "PatrolCamp", "CaravanOutpost"].includes(key);
         const ground = key in ROAD_BASE ? ROAD_BASE[key] : 0;
         if (key === "Bazaar" && Object.values(this.tiles).includes(18)){
             alert("You already have a bazaar.");

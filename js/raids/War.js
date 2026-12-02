@@ -11,6 +11,8 @@ import { YIELD } from "../town/buildings/BloodExtractor.js";
 import { UNLOCK_LEVEL, STAGES, STAGE_MULT, RAID_WEAKEN, FINAL_DELAY_ROUNDS, freshStronghold, stageStrength, stageLoot } from "./strongholds.mjs";
 import { fight } from "../army/battle.mjs";
 import { UNIT_BY_KEY } from "../army/units.mjs";
+import { WEATHER, WEATHER_KEYS, rollWeather, weatherRounds } from "../army/weather.mjs";
+import { INTEL, INTEL_ROUNDS, SCOUT_SUCCESS, SPY_CAUGHT_ALERT, TOWER_BURN_RADIUS, TOWER_BURN_CHANCE, BAIT_SHARE, BAIT_SORTIE, BAIT_COOLDOWN, spyChance, scoutCost, spyCost, intelText } from "./intel.mjs";
 
 const FACTION_OF = (war, h) => war.outposts.find((x) => x.id === h.by)?.faction || "bandits";
 const STEAL_KINDS = ["wood", "iron", "bronze", "gold", "stone"];
@@ -19,7 +21,7 @@ const cap1 = (t) => t[0].toUpperCase() + t.slice(1);
 const n0 = (v) => Math.round(v).toLocaleString("en-US");
 
 // What raiders go for: huts, mines, farms, lumber mills, blood temples and the defences
-const TARGET_TILES = [1, 23, 4, 5, 7, 8, TILE.WATCH_TOWER, TILE.GUARD_OUTPOST, TILE.FORT];
+const TARGET_TILES = [1, 23, 4, 5, 7, 8, TILE.WATCH_TOWER, TILE.GUARD_OUTPOST, TILE.FORT, TILE.PATROL_CAMP, TILE.CARAVAN];
 const OWN_TILES = TARGET_TILES;
 
 export default class War {
@@ -40,13 +42,14 @@ export default class War {
 		this.raids = [];      // raids on the march: { outpost, kind, target, dir, strength, left, warned }
 		this.nextOutpost = null;
 		this.strongholds = {}; // faction -> { stage, clears }
+		this.weather = { kind: rollWeather(this.random, null), left: weatherRounds(this.random) }; // the weather of the whole world (js/army/weather.mjs)
 	}
 
 	get raid() { return this.raids[0] || null; } // the first raid (kept for older code and tests)
 
 	// ---------- saving ----------
 	toJSON() {
-		return { outposts: this.outposts, held: this.held, damage: this.damage, raids: this.raids, nextOutpost: this.nextOutpost, strongholds: this.strongholds, routeBlocks: this.town.routeBlocks };
+		return { outposts: this.outposts, held: this.held, damage: this.damage, raids: this.raids, nextOutpost: this.nextOutpost, strongholds: this.strongholds, weather: this.weather, routeBlocks: this.town.routeBlocks };
 	}
 
 	load(saved) {
@@ -62,6 +65,8 @@ export default class War {
 				id: o.id, faction: o.faction, purpose: PURPOSES[o.purpose] ? o.purpose : "conquest", jitter: Math.min(1.3, Math.max(0.7, num(o.jitter, 1))),
 				strength: Math.max(1, num(o.strength, 5)), raids: Math.max(0, Math.floor(num(o.raids))), nextRaid: Math.max(1, num(o.nextRaid, 60)),
 				captives: Math.max(0, Math.floor(num(o.captives))), stolen,
+				baitCooldown: Math.max(0, Math.min(BAIT_COOLDOWN, Math.floor(num(o.baitCooldown)))),
+				intel: o.intel && o.intel.level >= INTEL.SCOUT && o.intel.left > 0 ? { level: Math.min(INTEL.SPY, Math.floor(o.intel.level)), left: Math.min(INTEL_ROUNDS, Math.floor(o.intel.left)) } : null,
 			});
 		}
 		for (const [id, h] of Object.entries(saved.held && typeof saved.held === "object" ? saved.held : {})) {
@@ -78,6 +83,7 @@ export default class War {
 		}
 		for (const d of DIRECTIONS) if (saved.routeBlocks && saved.routeBlocks[d] > 0) this.town.routeBlocks[d] = Math.min(ROUTE_BLOCK_ROUNDS, Math.floor(num(saved.routeBlocks[d])));
 		this.nextOutpost = Number.isFinite(saved.nextOutpost) ? saved.nextOutpost : null;
+		if (saved.weather && WEATHER[saved.weather.kind] && saved.weather.left > 0) this.weather = { kind: saved.weather.kind, left: Math.min(90, Math.floor(saved.weather.left)) };
 		this.strongholds = {};
 		for (const [k, s] of Object.entries(saved.strongholds && typeof saved.strongholds === "object" ? saved.strongholds : {})) {
 			if (FACTIONS[k] && s) this.strongholds[k] = { stage: Math.min(STAGE_MULT.length - 1, Math.max(0, Math.floor(num(s.stage)))), clears: Math.max(0, Math.floor(num(s.clears))) };
@@ -92,7 +98,7 @@ export default class War {
 			const strength = stageStrength(faction, s.stage, s.clears, level);
 			return {
 				faction, name: FACTIONS[faction].name, what: FACTIONS[faction].what, stage: s.stage, clears: s.clears, stages: STAGES[faction],
-				strength, text: describeStrength(strength, this.towers() > 0), locked: level < UNLOCK_LEVEL, unlock: UNLOCK_LEVEL,
+				strength, text: this.intelAbout(faction, strength), locked: level < UNLOCK_LEVEL, unlock: UNLOCK_LEVEL,
 			};
 		});
 	}
@@ -104,7 +110,7 @@ export default class War {
 		if (this.armyPower(share) <= 0) return { ok: false, lines: ["You have no army to send."] };
 		const s = this.strongholds[faction] || (this.strongholds[faction] = freshStronghold());
 		const strength = stageStrength(faction, s.stage, s.clears, level);
-		const result = this.battle(share, faction, strength, { youAttack: true });
+		const result = this.battle(share, faction, strength * 0.8, { youAttack: true, walls: strength * 0.2 });
 		const lines = [`Your army marched on ${STAGES[faction][s.stage].toLowerCase()} of ${FACTIONS[faction].name} (stage ${s.stage + 1} of ${STAGE_MULT.length}).`];
 		if (result.attackerWins) {
 			const prize = stageLoot(strength, s.stage);
@@ -168,7 +174,7 @@ export default class War {
 	// youAttack: you march on them; otherwise the enemy attacks you.
 	battle(share, faction, strength, opts) {
 		const youAttack = Boolean(opts.youAttack);
-		const r = fight(this.army, share, faction, strength, { ...opts, rand: this.random });
+		const r = fight(this.army, share, faction, strength, { formation: this.getFormation ? this.getFormation() : "classic", weather: this.weather.kind, ...opts, rand: this.random });
 		let lost = 0;
 		const parts = [];
 		for (const u of this.army) {
@@ -185,6 +191,7 @@ export default class War {
 	// ---------- defences ----------
 	towers() { return this.idsOfType(TILE.WATCH_TOWER).length; }
 	guards() { return this.idsOfType(TILE.GUARD_OUTPOST).length; }
+	patrols() { return this.idsOfType(TILE.PATROL_CAMP).length; }
 	garrisonOf(id) {
 		const type = this.town.tiles[id];
 		return GARRISON[type] ? baseStrength(this.levelNow()) * GARRISON[type] * (1 - (this.damage[id] || 0)) : 0;
@@ -217,7 +224,14 @@ export default class War {
 			}
 		}
 		this.spawnOutposts(level);
+		if (--this.weather.left <= 0) {
+			const kind = rollWeather(this.random, this.weather.kind);
+			this.weather = { kind, left: weatherRounds(this.random) };
+			this.say(`The weather changes: ${WEATHER[kind].name}. ${WEATHER[kind].text}`);
+		}
 		for (const o of this.outposts) {
+			if (o.intel && --o.intel.left <= 0) o.intel = null;
+			if (o.baitCooldown > 0) o.baitCooldown--;
 			const cap = this.capOf(o);
 			if (!this.isRaiding(o)) o.strength = Math.min(cap, o.strength + cap * 0.006);
 			else continue;
@@ -318,6 +332,9 @@ export default class War {
 	pickTarget(o) {
 		const list = this.idsOfType(TARGET_TILES).sort((a, b) => this.dist(a, o.id) - this.dist(b, o.id));
 		if (!list.length) return null;
+		// a camp that settles close to a watch tower may go for it and burn it down
+		const tower = list.find((id) => this.town.tiles[id] === TILE.WATCH_TOWER && this.dist(id, o.id) <= TOWER_BURN_RADIUS);
+		if (tower && this.random() < TOWER_BURN_CHANCE) return tower;
 		return list[this.random() < 0.7 || list.length < 2 ? 0 : 1];
 	}
 
@@ -343,7 +360,7 @@ export default class War {
 		}
 		if (kind === "building" && !target) kind = null;
 		if (!kind) { o.nextRaid = Math.round(this.interval(o) / 2); return; }
-		const cancel = 1 - (1 - guardCancelChance(guards)) * (1 - Math.min(0.6, routeSafety * 1.2));
+		const cancel = 1 - (1 - guardCancelChance(guards, this.patrols())) * (1 - Math.min(0.6, routeSafety * 1.2));
 		if (this.random() < cancel) {
 			this.say(kind === "route"
 				? `The guards along your ${dir} road turned back a raiding party from ${name} before it could strike.`
@@ -353,7 +370,7 @@ export default class War {
 		}
 		const sent = o.strength * 0.6 * (0.8 + 0.4 * this.random());
 		o.strength -= sent;
-		this.raids.push({ outpost: o.id, kind, target, dir, strength: sent * guardPenalty(guards), left: MARCH_ROUNDS, warned: false });
+		this.raids.push({ outpost: o.id, kind, target, dir, strength: sent * guardPenalty(guards, this.patrols()), left: MARCH_ROUNDS, warned: false });
 	}
 
 	describeRaid(r) {
@@ -370,7 +387,7 @@ export default class War {
 			r.warned = true;
 			const o = this.outposts.find((x) => x.id === r.outpost);
 			const seconds = Math.max(0, r.left) * 10;
-			this.say(`Your watch tower sounds the alarm: raiders from ${FACTIONS[o.faction].name} are marching on ${this.describeRaid(r)}! Strength ${describeStrength(r.strength, true)}, arriving in about ${seconds} seconds. Your army has power ${n0(this.armyPower())}.`);
+			this.say(`Your watch tower sounds the alarm: raiders from ${FACTIONS[o.faction].name} are marching on ${this.describeRaid(r)}! Strength ${this.intelAbout(o.faction, r.strength, o)}, arriving in about ${seconds} seconds. Your army has power ${n0(this.armyPower())}.`);
 			this.alarm?.();
 		}
 		if (r.left <= 0) this.resolveRaid(r);
@@ -378,7 +395,7 @@ export default class War {
 
 	// All the garrisons that count when the raid is not aimed at one building
 	allGarrisons() {
-		return this.idsOfType([TILE.WATCH_TOWER, TILE.GUARD_OUTPOST, TILE.FORT]).reduce((sum, id) => sum + this.garrisonOf(id), 0);
+		return this.idsOfType([TILE.WATCH_TOWER, TILE.GUARD_OUTPOST, TILE.FORT, TILE.PATROL_CAMP]).reduce((sum, id) => sum + this.garrisonOf(id), 0);
 	}
 
 	// ---------- the raid arrives ----------
@@ -396,7 +413,7 @@ export default class War {
 		if (r.kind === "route") {
 			const route = this.openRoutes().find((x) => x.dir === r.dir);
 			if (!route) { o.strength += r.strength; return; }
-			for (const d of this.idsOfType([TILE.WATCH_TOWER, TILE.GUARD_OUTPOST, TILE.FORT])) {
+			for (const d of this.idsOfType([TILE.WATCH_TOWER, TILE.GUARD_OUTPOST, TILE.FORT, TILE.PATROL_CAMP])) {
 				const p = this.xy(d);
 				const away = Math.min(...route.path.map((q) => Math.max(Math.abs(q.x - p.x), Math.abs(q.y - p.y))));
 				const share = nearness(away);
@@ -552,7 +569,87 @@ export default class War {
 		if (h.level > 0) this.town.tileLevels[id] = h.level;
 	}
 
+	// ---------- intel: watch towers, scouts and spies ----------
+	intelLevel(o) { return Math.max(this.towers() > 0 ? INTEL.TOWER : INTEL.NONE, o && o.intel ? o.intel.level : INTEL.NONE); }
+	intelAbout(faction, strength, o = null) { return intelText(this.intelLevel(o), faction, strength, this.towers()); }
+
+	intelCosts() {
+		const base = baseStrength(this.levelNow());
+		return { scout: scoutCost(base), spy: spyCost(base), spyChance: spyChance(this.towers()) };
+	}
+
+	pay(cost) {
+		const items = this.inventory.items;
+		const missing = Object.keys(cost).filter((k) => (items[k] || 0) < cost[k]);
+		if (missing.length) return `You do not have enough ${missing.join(" and ")}.`;
+		for (const k of Object.keys(cost)) items[k] -= cost[k];
+		return null;
+	}
+
+	// A scout watches the camp from a distance: a rough report, and he sees whether a raiding party is out
+	sendScout(id) {
+		const o = this.outposts.find((x) => x.id === id);
+		if (!o) return { ok: false, lines: ["There is no outpost here."] };
+		const problem = this.pay(this.intelCosts().scout);
+		if (problem) return { ok: false, lines: [problem] };
+		if (this.random() > SCOUT_SUCCESS) return { ok: true, lines: ["Your scout never came back. The camp is watched too closely right now."] };
+		if (!o.intel || o.intel.level < INTEL.SCOUT) o.intel = { level: INTEL.SCOUT, left: INTEL_ROUNDS };
+		else o.intel.left = INTEL_ROUNDS;
+		const lines = [`Your scout has watched the camp of ${FACTIONS[o.faction].name}. The defenders are ${this.intelAbout(o.faction, o.strength * 1.25, o)}.`];
+		const out = this.raids.filter((r) => r.outpost === id);
+		if (out.length) {
+			for (const r of out) r.warned = true;
+			lines.push(`He saw the garrison rally out: a raiding party is on the march (${this.intelAbout(o.faction, out[0].strength, o)}). It is marked on your map.`);
+		} else lines.push("No raiding party is out right now.");
+		return { ok: true, lines };
+	}
+
+	// A spy goes into the camp: everything about it, but he may be caught
+	sendSpy(id) {
+		const o = this.outposts.find((x) => x.id === id);
+		if (!o) return { ok: false, lines: ["There is no outpost here."] };
+		const problem = this.pay(this.intelCosts().spy);
+		if (problem) return { ok: false, lines: [problem] };
+		if (this.random() < spyChance(this.towers())) {
+			o.intel = { level: INTEL.SPY, left: INTEL_ROUNDS };
+			const lines = [`Your spy slipped into the camp of ${FACTIONS[o.faction].name} and got out again. The defenders are ${this.intelAbout(o.faction, o.strength * 1.25, o)}.`];
+			for (const r of this.raids.filter((x) => x.outpost === id)) { r.warned = true; lines.push(`A raiding party is on the march: ${this.intelAbout(o.faction, r.strength, o)}.`); }
+			return { ok: true, lines };
+		}
+		const lines = ["Your spy was caught and is gone."];
+		if (this.random() < SPY_CAUGHT_ALERT) {
+			o.strength = Math.min(this.capOf(o) * 1.1, o.strength * 1.1);
+			o.nextRaid = Math.max(1, o.nextRaid - 10);
+			lines.push("Before he died he alerted the camp: it is 10% stronger and will raid sooner.");
+		}
+		return { ok: true, lines };
+	}
+
 	// ---------- your attacks ----------
+	// Bait: a small part of your army shows itself in front of the camp and the garrison rallies out to cut it down.
+	// They fight in the open (no walls); whatever the camp loses stays lost, so the real assault finds it weaker.
+	baitOutpost(id) {
+		const o = this.outposts.find((x) => x.id === id);
+		if (!o) return { ok: false, lines: ["There is no outpost here."] };
+		if (o.baitCooldown > 0) return { ok: false, lines: [`The camp has seen that trick: wait ${Math.ceil(o.baitCooldown / 6)} more minutes.`] };
+		const send = this.armyPower(BAIT_SHARE);
+		if (send <= 0) return { ok: false, lines: ["You have no army to send."] };
+		const f = FACTIONS[o.faction];
+		const sortie = o.strength * BAIT_SORTIE;
+		const result = this.battle(BAIT_SHARE, o.faction, sortie, { youAttack: true });
+		o.baitCooldown = BAIT_COOLDOWN;
+		const lines = [`Part of your army (power ${Math.round(send).toLocaleString("en-US")}) showed itself in front of the camp of ${f.name}. The garrison rallied out: ${this.intelAbout(o.faction, sortie, o)}.`];
+		if (result.attackerWins) {
+			o.strength = Math.max(1, o.strength - sortie);
+			lines.push("Your bait held and cut the garrison down in the open field. The camp is much weaker now, so strike while it is.");
+		} else {
+			o.strength = Math.max(1, o.strength - sortie * result.defenderLoss);
+			lines.push("The garrison overwhelmed your bait, though it paid for it: the camp is a little weaker.");
+		}
+		lines.push(result.lostText);
+		return { ok: true, won: result.attackerWins, lines };
+	}
+
 	// share: how much of the army goes (0.25 .. 1)
 	attackOutpost(id, share) {
 		const o = this.outposts.find((x) => x.id === id);
@@ -560,7 +657,7 @@ export default class War {
 		const send = this.armyPower(share);
 		if (send <= 0) return { ok: false, lines: ["You have no vampires to send."] };
 		const f = FACTIONS[o.faction];
-		const result = this.battle(share, o.faction, o.strength * 1.25, { youAttack: true }); // a camp is easier to defend
+		const result = this.battle(share, o.faction, o.strength, { youAttack: true, walls: o.strength * 0.25 }); // a camp is easier to defend: its walls add 25% (siege units smash them)
 		const lost = result.lost;
 		const lines = [`Your army (power ${Math.round(send).toLocaleString("en-US")}) attacked the outpost of ${f.name}.`];
 		if (result.attackerWins) {
@@ -623,27 +720,29 @@ export default class War {
 		const o = this.outposts.find((x) => x.id === id);
 		if (!o) return null;
 		const f = FACTIONS[o.faction];
-		return { id, name: f.name, what: f.what, purpose: o.purpose, label: PURPOSES[o.purpose].label, goal: PURPOSES[o.purpose].goal, captives: o.captives || 0, stolen: o.stolen || {}, strength: o.strength, text: describeStrength(o.strength * 1.25, this.towers() > 0), raids: o.raids, raiding: this.isRaiding(o) };
+		return { id, name: f.name, what: f.what, purpose: o.purpose, label: PURPOSES[o.purpose].label, goal: PURPOSES[o.purpose].goal, captives: o.captives || 0, stolen: o.stolen || {}, strength: o.strength, text: this.intelAbout(o.faction, o.strength * 1.25, o), intel: this.intelLevel(o), intelLeft: o.intel ? o.intel.left : 0, baitCooldown: o.baitCooldown || 0, raids: o.raids, raiding: this.isRaiding(o) };
 	}
 
 	heldInfo(id) {
 		const h = this.held[id];
 		if (!h) return null;
-		return { id, name: this.town.Buildings[{ 1: "Hut", 23: "Tenement", 4: "Mine", 5: "Farm", 7: "LumberMill", 8: "BloodTemple", 10: "WatchTower", 11: "GuardOutpost", 12: "Fort" }[h.type]]?.name || "building", garrison: h.garrison, text: describeStrength(h.garrison, this.towers() > 0) };
+		return { id, name: this.town.Buildings[{ 1: "Hut", 23: "Tenement", 4: "Mine", 5: "Farm", 7: "LumberMill", 8: "BloodTemple", 10: "WatchTower", 11: "GuardOutpost", 12: "Fort", 27: "PatrolCamp", 28: "CaravanOutpost" }[h.type]]?.name || "building", garrison: h.garrison, text: this.intelAbout(FACTION_OF(this, h), h.garrison, this.outposts.find((x) => x.id === h.by)) };
 	}
 
 	defenceInfo(id) {
 		const type = this.town.tiles[id];
 		const key = this.town.buildingKey(id);
-		if (!key || !GARRISON[type]) return null;
+		if (!key || !(type in GARRISON)) return null;
 		const level = this.levelNow();
 		return {
 			id, type, key, name: this.town.Buildings[key].name,
 			garrison: this.garrisonOf(id), full: baseStrength(level) * GARRISON[type],
 			damage: this.damage[id] || 0, radius: type === TILE.FORT ? FORT_RADIUS : 0,
-			towers: this.towers(), guards: this.guards(),
+			towers: this.towers(), guards: this.guards(), patrols: this.patrols(),
 		};
 	}
+
+	weatherInfo() { const k = this.weather.kind; return { kind: k, ...WEATHER[k], minutesLeft: Math.ceil(this.weather.left / 6) }; }
 
 	// A line over the map when a raid is on its way and a watch tower has seen it
 	banner() {
@@ -653,7 +752,7 @@ export default class War {
 			const o = this.outposts.find((x) => x.id === r.outpost);
 			if (!o) continue;
 			const left = Math.max(0, r.left) * 10;
-			lines.push(`Raiders from ${FACTIONS[o.faction].name} are marching on ${this.describeRaid(r)}: strength ${describeStrength(r.strength, true)}, arriving in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.`);
+			lines.push(`Raiders from ${FACTIONS[o.faction].name} are marching on ${this.describeRaid(r)}: strength ${this.intelAbout(o.faction, r.strength, o)}, arriving in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.`);
 		}
 		return lines.length ? lines.join("  \u2022  ") + ` Your army: ${n0(this.armyPower())}.` : null;
 	}

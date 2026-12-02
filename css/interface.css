@@ -345,3 +345,11 @@ body.map-window .map-scroll {
 .stronghold { margin: 0.8rem 0; padding: 0.6rem; border: 1px solid var(--bone, #ccc); }
 .stronghold-result { padding: 0.5rem; background: rgba(150, 20, 30, 0.25); }
 #strongholdButton { margin: 0.4rem 0; }
+
+.formation-buttons { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0.3rem 0; }
+.formation-chosen { outline: 2px solid #d9a441; background: #5a1420; }
+
+.weather-badge { margin: 0.3rem 0; padding: 0.25rem 0.6rem; background: #1b1722; border: 1px solid #5b4a78; color: #d9cffa; font-size: 0.85rem; cursor: help; }
+.weather-badge[data-weather="bloodMoon"] { background: #3a0d14; border-color: var(--blood-bright, #c0202e); color: #ffd9d9; }
+.weather-badge[data-weather="cursedSun"] { background: #3a2a0d; border-color: #d9a441; color: #ffe9b8; }
+.weather-badge[data-weather="darkNight"] { background: #0c0c1c; border-color: #3a3a7a; }

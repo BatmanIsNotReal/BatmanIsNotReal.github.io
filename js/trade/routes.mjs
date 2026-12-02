@@ -22,10 +22,16 @@ export const NEIGHBOUR_BONUS = 0.01;
 export const LENGTH_BONUS = 0.01;
 export const BLOCK_RANGE = 5;
 export const MAX_SAFETY = 0.5;
+// Caravan outposts (28): a rest place for caravans within 2 tiles of a route adds this much gold every round (full on the road, 60% within 2 tiles),
+// half as much again when a guard outpost or fort stands within 3 tiles of it. At most 3 count on one route.
+export const CARAVAN_BONUS = 4;
+export const CARAVAN_GUARD_FACTOR = 1.5;
+export const CARAVAN_MAX = 3;
+export const CARAVAN_GUARD_SAFETY = 0.05;
 
-const PASSABLE = new Set([...ROAD_TYPES, 10, 11, 12]);      // roads, watch tower, guard outpost, fort
+const PASSABLE = new Set([...ROAD_TYPES, 10, 11, 12, 27, 28]); // roads, watch tower, guard outpost, fort, patrol camp, caravan outpost
 const NEIGHBOUR_TILES = new Set([1, 4, 7, 15, 23]);             // hut, mine, lumber mill, tavern
-const SAFETY = { 10: 0.01, 11: 0.03, 12: 0.06 };            // what each kind of defence adds
+const SAFETY = { 10: 0.01, 11: 0.03, 12: 0.06, 27: 0.005 };            // what each kind of defence adds
 const OUTPOST = 13;
 export const DIRECTIONS = ["north", "east", "south", "west"];
 
@@ -43,13 +49,15 @@ export function nearness(distance) {
 // raided: { north: rounds left, ... } routes that highwaymen have raided and that pay nothing for now
 export function analyseTrade(tileAt, width, height, broken = () => false, raided = {}) {
 	let bazaar = null;
-	const outposts = [], defences = [];
+	const outposts = [], defences = [], caravans = [], guards = [];
 	for (let y = 0; y < height; y++) {
 		for (let x = 0; x < width; x++) {
 			const t = tileAt(x, y);
 			if (t === TILE_BAZAAR && !bazaar) bazaar = { x, y };
 			else if (t === OUTPOST) outposts.push({ x, y });
+			else if (t === 28 && !broken(x, y)) caravans.push({ x, y });
 			else if (SAFETY[t] && !broken(x, y)) defences.push({ x, y, type: t });
+			if ((t === 11 || t === 12) && !broken(x, y)) guards.push({ x, y });
 		}
 	}
 	const result = { bazaar, routes: [], neighbourBonus: 0, neighbours: 0, base: BASE_INCOME, income: 0, disrepair: false };
@@ -93,7 +101,7 @@ export function analyseTrade(tileAt, width, height, broken = () => false, raided
 		west: (x, y) => x === 0, east: (x, y) => x === width - 1,
 	};
 	for (const dir of DIRECTIONS) {
-		const route = { dir, open: false, raidedFor: raided[dir] > 0 ? raided[dir] : 0, length: 0, blocked: false, safety: 0, defences: 0, multiplier: 1, income: 0, path: [] };
+		const route = { dir, open: false, raidedFor: raided[dir] > 0 ? raided[dir] : 0, length: 0, blocked: false, safety: 0, defences: 0, caravans: 0, caravanBonus: 0, multiplier: 1, income: 0, path: [] };
 		let best = null;
 		for (const { x, y } of queue) if (edgeTiles[dir](x, y) && (!best || dist.get(key(x, y)) < dist.get(key(best.x, best.y)))) best = { x, y };
 		if (best) {
@@ -109,9 +117,20 @@ export function analyseTrade(tileAt, width, height, broken = () => false, raided
 				const share = nearness(away);
 				if (share > 0) { route.safety += SAFETY[d.type] * share; route.defences++; }
 			}
+			// caravan outposts: rest places for the caravans
+			const camps = [];
+			for (const c of caravans) {
+				const away = Math.min(...route.path.map((p) => Math.max(Math.abs(p.x - c.x), Math.abs(p.y - c.y))));
+				const share = away <= 0 ? 1 : away <= 2 ? 0.6 : 0;
+				if (share <= 0) continue;
+				const guarded = guards.some((g) => Math.max(Math.abs(g.x - c.x), Math.abs(g.y - c.y)) <= 3);
+				camps.push({ gain: CARAVAN_BONUS * share * (guarded ? CARAVAN_GUARD_FACTOR : 1), guarded });
+			}
+			camps.sort((a, b) => b.gain - a.gain);
+			for (const c of camps.slice(0, CARAVAN_MAX)) { route.caravanBonus += c.gain; route.caravans++; if (c.guarded) route.safety += CARAVAN_GUARD_SAFETY; }
 			route.safety = Math.min(route.safety, MAX_SAFETY);
 			route.multiplier = 1 + result.neighbourBonus + route.length * LENGTH_BONUS + route.safety;
-			route.income = route.blocked ? 0 : BASE_INCOME * route.multiplier;
+			route.income = route.blocked ? 0 : BASE_INCOME * route.multiplier + route.caravanBonus;
 		}
 		result.routes.push(route);
 		result.income += route.income;

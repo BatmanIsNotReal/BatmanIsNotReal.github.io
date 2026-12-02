@@ -30,10 +30,10 @@ export const MAX_RAIDS = 3;              // raids on the march at the same time
 export const ROUTE_BLOCK_ROUNDS = 30;    // how long a raided trade route pays nothing (5 minutes)
 
 // Tile types of the war
-export const TILE = { WATCH_TOWER: 10, GUARD_OUTPOST: 11, FORT: 12, OUTPOST: 13, HELD: 14 };
+export const TILE = { WATCH_TOWER: 10, GUARD_OUTPOST: 11, FORT: 12, OUTPOST: 13, HELD: 14, PATROL_CAMP: 27, CARAVAN: 28 };
 
 // What a defence building adds when it is attacked, as a share of baseStrength(level)
-export const GARRISON = { [TILE.WATCH_TOWER]: 0.15, [TILE.GUARD_OUTPOST]: 0.35, [TILE.FORT]: 1.0 };
+export const GARRISON = { [TILE.WATCH_TOWER]: 0.15, [TILE.GUARD_OUTPOST]: 0.35, [TILE.FORT]: 1.0, [TILE.PATROL_CAMP]: 0.08, [TILE.CARAVAN]: 0 };
 
 // The strength an average raid party has at a given player level
 export const baseStrength = (level) => 12 * Math.pow(1.5, Math.max(0, Math.min(level, 40) - STRENGTH_FLOOR_LEVEL));
@@ -47,8 +47,9 @@ export const outpostCap = (level, faction, raids = 0, purpose = "conquest", jitt
 	baseStrength(level) * FACTIONS[faction].mult * (PURPOSES[purpose] ? PURPOSES[purpose].strengthMul : 1) * jitter * (1 + 0.05 * Math.min(raids, 20));
 
 // Guard outposts: each one weakens the raiders a little, and can turn a raid back before it leaves
-export const guardPenalty = (guards) => Math.max(0.7, 1 - 0.05 * guards);
-export const guardCancelChance = (guards) => 1 - Math.pow(0.8, guards);
+// Patrol camps are the cheap version: each one weakens raiders 2% and turns back 8% of the raids
+export const guardPenalty = (guards, patrols = 0) => Math.max(0.7, 1 - 0.05 * guards - 0.02 * patrols);
+export const guardCancelChance = (guards, patrols = 0) => 1 - Math.pow(0.8, guards) * Math.pow(0.92, patrols);
 
 // Watch towers: how many rounds before the arrival you hear about a raid. 0 = no warning at all.
 export const warnLead = (towers) => (towers <= 0 ? 0 : Math.min(MARCH_ROUNDS, 6 + 3 * (towers - 1)));

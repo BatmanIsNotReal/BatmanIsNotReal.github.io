@@ -4,6 +4,7 @@ import Army from './js/army/Army.js';
 import ArmyShop from './js/army/ArmyShop.js';
 import { legacyRefund } from './js/army/legacy.mjs';
 import { UNITS } from './js/army/units.mjs';
+import { FORMATIONS } from './js/army/battle.mjs';
 import Familiar from './js/Familiar.js';
 import HousePar from './js/House.js';
 import Timers from './js/Timers.js';
@@ -112,6 +113,7 @@ const restartButton = document.getElementById("restart");
 const armyShop = new ArmyShop(document.getElementById("unitShop"), army, Inv, {
 	getCapacity: () => myTown.armyCapacity(),
 	canSacrifice: () => myTown.extractorCount() > 0,
+	onFormation: () => save(),
 	onSacrifice: (key) => {
 		const result = army.sacrifice(key, Inv, myTown.extractorCount() > 0);
 		if (result.ok){ displayUpdate(); save(); }
@@ -151,7 +153,7 @@ for (let i = 0; i < tiles.length; i++){
 		else if ([17, 19, 20, 21].includes(myTown.tiles[currentTile])){
 			if (confirm("Take up this road tile? You get 70% of its price back.")){ myTown.removeRoad(currentTile, Inv, document); displayUpdate(); save(); }
 		}
-		else if (myTown.tiles[currentTile] >= 10 && myTown.tiles[currentTile] <= 14) warMenu.open(currentTile);
+		else if ((myTown.tiles[currentTile] >= 10 && myTown.tiles[currentTile] <= 14) || myTown.tiles[currentTile] === 27 || myTown.tiles[currentTile] === 28) warMenu.open(currentTile);
 		else if (myTown.upgradeKey(currentTile)) upgradeMenu.open(currentTile);
 		else modal.style.display = "block";
 	});
@@ -241,6 +243,8 @@ const buildingActions = {
 	buyBloodTemple: (id) => myTown.buyBloodTemple(Inv, Familiars, document, currentTile, id),
 	buyWatchTower: () => myTown.buyDefence("WatchTower", Inv, Familiars, document, currentTile),
 	buyGuardOutpost: () => myTown.buyDefence("GuardOutpost", Inv, Familiars, document, currentTile),
+	buyPatrolCamp: () => myTown.buyDefence("PatrolCamp", Inv, Familiars, document, currentTile),
+	buyCaravanOutpost: () => myTown.buyDefence("CaravanOutpost", Inv, Familiars, document, currentTile),
 	buyFort: () => myTown.buyDefence("Fort", Inv, Familiars, document, currentTile),
 	buyTavern: () => myTown.buyDefence("Tavern", Inv, Familiars, document, currentTile),
 	buyRoad: () => { const ok = myTown.buyRoad(Inv, Familiars, document, currentTile); if (ok && !buildingFromMapWindow) setRoadMode(true); return ok; },
@@ -521,7 +525,7 @@ function displayUpdate(){
 	document.getElementById("buildingBloodTempleGold").innerHTML = temple.cost.gold;
 	document.getElementById("buildingBloodTempleFamiliarsRequired").innerHTML = temple.workersRequired;
 
-	for (const key of ["WatchTower", "GuardOutpost", "Fort", "Tavern", "Mansion", "Road", "Bridge", "MountainRoad", "ForestRoad", "Bazaar", "FishingPier", "Tenement", "BloodFarm", "Crypt", "BloodExtractor"]){
+	for (const key of ["WatchTower", "GuardOutpost", "PatrolCamp", "CaravanOutpost", "Fort", "Tavern", "Mansion", "Road", "Bridge", "MountainRoad", "ForestRoad", "Bazaar", "FishingPier", "Tenement", "BloodFarm", "Crypt", "BloodExtractor"]){
 		const building = myTown.Buildings[key];
 		for (const kind of ["Wood", "Iron", "Bronze", "Gold", "Stone"]){
 			const element = document.getElementById("building" + key + kind);
@@ -872,6 +876,8 @@ const saveFields = {
 	watchTowerAmmount: field(myTown.Buildings.WatchTower, "ammount"),
 	guardOutpostAmmount: field(myTown.Buildings.GuardOutpost, "ammount"),
 	fortAmmount: field(myTown.Buildings.Fort, "ammount"),
+	patrolCampAmmount: field(myTown.Buildings.PatrolCamp, "ammount"),
+	caravanOutpostAmmount: field(myTown.Buildings.CaravanOutpost, "ammount"),
 	war: [() => war.toJSON(), (value) => war.load(value)],
 	mineGain: field(myTown.Buildings.Mine, "gain"),
 	farmGain: field(myTown.Buildings.Farm, "gain"),
@@ -885,6 +891,7 @@ const saveFields = {
 
 	vampiresAmmount: field(Account, "vampiresAmmount"),
 	armyVersion: [() => 1, () => {}],
+	armyFormation: [() => army.formation, (v) => { army.formation = FORMATIONS[v] ? v : "classic"; }],
 	extractorIdle: [() => (myTown.extractor.idle ? 1 : 0), (v) => { myTown.extractor.idle = v === 1; }],
 	extractorCaptives: [() => (myTown.extractor.captives ? 1 : 0), (v) => { myTown.extractor.captives = v === 1; }],
 	...Object.fromEntries(UNITS.map((u) => ["unit_" + u.key, field(army.stacks[u.key], "ammount")])),
@@ -1022,7 +1029,7 @@ function mapSnapshot(){
 	let levels = "";
 	for (let i = 0; i < count; i++){
 		const type = myTown.tiles["tile" + i];
-		tiles += Number.isInteger(type) && type > 0 && type <= 26 ? type.toString(36) : 0; // 10 to 26 are written as a to q
+		tiles += Number.isInteger(type) && type > 0 && type <= 28 ? type.toString(36) : 0; // 10 to 28 are written as a to s
 		levels += (myTown.tileLevels["tile" + i] || 0).toString(36).slice(0, 1);
 	}
 	return { width: myTown.mapWidth, height: myTown.mapHeight, tiles, levels };
@@ -1326,6 +1333,7 @@ const war = new War({
 	inventory: Inv,
 	familiars: Familiars,
 	army: army.units,
+	getFormation: () => army.formation,
 	drainCaptives: () => myTown.extractorCount() > 0 && myTown.extractor.captives,
 	getLevel: () => House.level,
 	onOutpostDestroyed: () => foundFurniture(),
@@ -1348,6 +1356,13 @@ function showWarBanner(){
 	const text = war.banner();
 	warBanner.hidden = !text;
 	if (text) warBanner.textContent = text;
+	const weatherBadge = document.getElementById("weatherBadge");
+	if (weatherBadge){
+		const w = war.weatherInfo();
+		weatherBadge.textContent = "Weather: " + w.name + " (about " + w.minutesLeft + " min)";
+		weatherBadge.title = w.text + (w.rarity !== "common" ? " (" + w.rarity + ")" : "");
+		weatherBadge.dataset.weather = w.kind;
+	}
 }
 
 //LEVELS
