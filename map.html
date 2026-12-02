@@ -96,6 +96,16 @@
 				</div>
 			</div>
 
+			<div class="button buy-building-button" id="buyBloodFarm">Buy blood farm
+				<div class="hover">
+					<p>A pen of animals that makes blood and flesh every second. Pick the animals by clicking the farm: rats, goats, cows or bears (the bigger the animal, the more it gives). Upgradable.</p>
+					<p>Build on open grass</p>
+					<p>price: <span id="buildingBloodFarmWood"></span> wood, <span id="buildingBloodFarmIron"></span> iron, <span id="buildingBloodFarmBronze"></span> bronze, <span id="buildingBloodFarmGold"></span> gold</p>
+					<p>familiars required: <span id="buildingBloodFarmFamiliarsRequired"></span></p>
+					<p>Upkeep: 8 wood every minute</p>
+				</div>
+			</div>
+
 			<div class="button buy-building-button" id="buyFishingPier">Buy fishing pier
 				<div class="hover">
 					<p>A wooden pier that lands fish: human food, like a farm. Upgradable.</p>
@@ -211,6 +221,7 @@
 
 			// The same table of tiles as in the game window
 			const table = document.getElementById("map");
+			table.style.setProperty("--map-cols", width);
 			let index = 0;
 			for (let row = 0; row < height; row++) {
 				const tr = document.createElement("tr");
@@ -236,6 +247,8 @@
 				onUpgraded: () => sync(),
 				demolishInfo: (id) => game.map.demolishInfo(id),
 				demolish: (id) => game.map.demolish(id),
+				animalInfo: (id) => game.map.animalInfo(id),
+				setAnimal: (id, key) => game.map.setAnimal(id, key),
 				onDemolished: () => sync(),
 			});
 			table.addEventListener("click", (event) => {
@@ -246,7 +259,7 @@
 				else if ([17, 19, 20, 21].includes(game.map.tiles()[currentTile])) game.map.removeRoad(currentTile);
 				else if (game.map.tiles()[currentTile] === 16) { game.map.openMansion(); try { window.opener.focus(); } catch { /* the game window cannot be focused */ } }
 				else if (game.map.tiles()[currentTile] === 15) { game.map.openTavern(); try { window.opener.focus(); } catch { /* the game window cannot be focused */ } }
-				else if (game.map.tiles()[currentTile] >= 10) { game.map.openWar(currentTile); try { window.opener.focus(); } catch { /* the game window cannot be focused */ } }
+				else if (game.map.tiles()[currentTile] >= 10 && game.map.tiles()[currentTile] <= 14) { game.map.openWar(currentTile); try { window.opener.focus(); } catch { /* the game window cannot be focused */ } }
 				else if (game.map.tiles()[currentTile] === 9) { game.map.openCave(); try { window.opener.focus(); } catch { /* the game window cannot be focused */ } }
 				else if (game.map.upgradeKey(currentTile)) upgradeMenu.open(currentTile);
 				else modal.style.display = "block";

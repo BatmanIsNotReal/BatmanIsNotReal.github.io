@@ -6,8 +6,13 @@
 //   demolishInfo(tileId) / demolish(tileId)  (optional) -> what Town.demolishInfo() returns / { ok, message }
 import formatNumber from "../formatNumber.js";
 
+// small numbers keep one decimal (0.2), big ones are shortened (1.5k)
+const small = (value) => (value < 10 ? String(Math.round(value * 10) / 10) : formatNumber(Math.round(value)));
+
 export default class UpgradeMenu {
-	constructor(doc, { getInfo, upgrade, onUpgraded = () => {}, demolishInfo = null, demolish = null, onDemolished = () => {} }) {
+	constructor(doc, { getInfo, upgrade, onUpgraded = () => {}, demolishInfo = null, demolish = null, onDemolished = () => {}, animalInfo = null, setAnimal = null }) {
+		this.animalInfo = animalInfo;   // blood farms: animalInfo(tileId) -> { current, options: [...] }
+		this.setAnimal = setAnimal;     // setAnimal(tileId, key) -> { ok, message }
 		this.doc = doc;
 		this.getInfo = getInfo;
 		this.upgrade = upgrade;
@@ -31,6 +36,9 @@ export default class UpgradeMenu {
 		this.economy = doc.createElement("div");
 		this.economy.className = "upgrade-economy";
 		this.now.insertAdjacentElement("afterend", this.economy);
+		this.animals = doc.createElement("div");
+		this.animals.className = "upgrade-animals";
+		this.economy.insertAdjacentElement("afterend", this.animals);
 
 		doc.getElementById("upgradeClose").addEventListener("click", () => this.close());
 		this.modal.addEventListener("click", (event) => { if (event.target === this.modal) this.close(); });
@@ -88,6 +96,7 @@ export default class UpgradeMenu {
 		else if (info.income) line("Income:", "none");
 		line("Upkeep:", info.upkeep || "none", info.neglected ? "price-short" : "");
 		if (info.neglected) line("In disrepair:", "not producing until the upkeep is paid.", "price-short");
+		this.renderAnimals();
 		this.costs.replaceChildren();
 		if (info.atMax) {
 			this.next.textContent = "Fully upgraded.";
@@ -109,6 +118,36 @@ export default class UpgradeMenu {
 			this.message.textContent = message;
 			this.message.className = good ? "upgrade-good" : "upgrade-bad";
 		}
+	}
+
+	// Blood farms: choose the animals (the new ones are paid for in human food)
+	renderAnimals() {
+		this.animals.replaceChildren();
+		const info = this.animalInfo && this.setAnimal ? this.animalInfo(this.tileId) : null;
+		this.animals.hidden = !info;
+		if (!info) return;
+		const heading = this.doc.createElement("p");
+		const bold = this.doc.createElement("b");
+		bold.textContent = "Animals (per second, at this level):";
+		heading.append(bold);
+		this.animals.append(heading);
+		const row = this.doc.createElement("div");
+		row.className = "animal-options";
+		for (const option of info.options) {
+			const button = this.doc.createElement("button");
+			button.type = "button";
+			button.className = "animal-option" + (option.current ? " animal-current" : "");
+			const price = option.current ? "kept now" : option.price.map((p) => formatNumber(p.need) + " " + p.label).join(", ");
+			button.textContent = option.name + " - " + small(option.blood) + " blood, " + small(option.flesh) + " flesh (" + price + ")";
+			button.disabled = option.current || !option.canAfford;
+			button.addEventListener("click", () => {
+				const result = this.setAnimal(this.tileId, option.key);
+				this.render(result.message, result.ok);
+				if (result.ok) this.onUpgraded();
+			});
+			row.append(button);
+		}
+		this.animals.append(row);
 	}
 
 	// The demolish button and what it would do. The first click asks "are you sure?", the second does it.

@@ -164,6 +164,8 @@ const upgradeMenu = new UpgradeMenu(document, {
 	getInfo: (id) => myTown.upgradeInfo(id, Inv, Familiars),
 	upgrade: (id) => myTown.upgradeTile(id, Inv, Familiars, updateBox, document),
 	onUpgraded: () => { musicHandler.playToolUpgrade(); save(); },
+	animalInfo: (id) => myTown.animalInfo(id, Inv),
+	setAnimal: (id, key) => myTown.setAnimal(id, key, Inv, updateBox, document),
 	demolishInfo: (id) => myTown.demolishInfo(id, Familiars),
 	demolish: (id) => myTown.demolishTile(id, Inv, Familiars, updateBox, document),
 	onDemolished: () => { displayUpdate(); save(); },
@@ -276,6 +278,7 @@ const buildingActions = {
 	buyTavern: () => myTown.buyDefence("Tavern", Inv, Familiars, document, currentTile),
 	buyRoad: () => { const ok = myTown.buyRoad(Inv, Familiars, document, currentTile); if (ok && !buildingFromMapWindow) setRoadMode(true); return ok; },
 	buyFishingPier: () => myTown.buyDefence("FishingPier", Inv, Familiars, document, currentTile),
+	buyBloodFarm: () => myTown.buyDefence("BloodFarm", Inv, Familiars, document, currentTile),
 	buyTenement: () => myTown.buyDefence("Tenement", Inv, Familiars, document, currentTile),
 	buyBazaar: () => myTown.buyDefence("Bazaar", Inv, Familiars, document, currentTile),
 	buyMansion: () => { const ok = myTown.buyDefence("Mansion", Inv, Familiars, document, currentTile, House.level); if (ok) houseCall("claim"); return ok; },
@@ -310,6 +313,12 @@ window.vampireMap = {
 	tiles: () => myTown.tiles,
 	levels: () => myTown.tileLevels,
 	upgradeKey: (id) => myTown.upgradeKey(id),
+	animalInfo: (id) => myTown.animalInfo(id, Inv),
+	setAnimal: (id, key) => {
+		const result = myTown.setAnimal(id, key, Inv, updateBox, document);
+		if (result.ok){ displayUpdate(); save(); }
+		return result;
+	},
 	upgradeInfo: (id) => myTown.upgradeInfo(id, Inv, Familiars),
 	upgrade: (id) => {
 		const result = myTown.upgradeTile(id, Inv, Familiars, updateBox, document);
@@ -495,6 +504,7 @@ function displayUpdate(){
 	showStorage("stoneCount", Inv.getStoneAmmount());
 	showStorage("bronzeCount", Inv.getBronzeAmmount());
 	showStorage("goldCount", Inv.getGoldAmmount());
+	showStorage("fleshCount", Inv.getFleshAmmount());
 	
 	document.getElementById("familiarCost").innerHTML = Familiars.getCost();
 	
@@ -544,7 +554,7 @@ function displayUpdate(){
 	document.getElementById("buildingBloodTempleGold").innerHTML = temple.cost.gold;
 	document.getElementById("buildingBloodTempleFamiliarsRequired").innerHTML = temple.workersRequired;
 
-	for (const key of ["WatchTower", "GuardOutpost", "Fort", "Tavern", "Mansion", "Road", "Bridge", "MountainRoad", "ForestRoad", "Bazaar", "FishingPier", "Tenement"]){
+	for (const key of ["WatchTower", "GuardOutpost", "Fort", "Tavern", "Mansion", "Road", "Bridge", "MountainRoad", "ForestRoad", "Bazaar", "FishingPier", "Tenement", "BloodFarm"]){
 		const building = myTown.Buildings[key];
 		for (const kind of ["Wood", "Iron", "Bronze", "Gold", "Stone"]){
 			const element = document.getElementById("building" + key + kind);
@@ -604,7 +614,7 @@ window.setInterval(function(){
 
 //Which way each resource went in the last round: more earned than used (up), or the opposite (down).
 //Only what the game does by itself counts (gathering, mining, feeding, blessings), not what the player buys.
-const STORAGE_KINDS = ["blood", "humanFood", "wood", "iron", "stone", "bronze", "gold"];
+const STORAGE_KINDS = ["blood", "flesh", "humanFood", "wood", "iron", "stone", "bronze", "gold"];
 const lastRoundChange = {};
 
 function showTrends(){
@@ -874,6 +884,7 @@ const field = (target, property) => [() => target[property], (value) => { target
 
 const saveFields = {
 	bloodAmmount: field(Inv.items, "blood"),
+	fleshAmmount: field(Inv.items, "flesh"),
 	humanFoodAmmount: field(Inv.items, "humanFood"),
 	woodAmmount: field(Inv.items, "wood"),
 	ironAmmount: field(Inv.items, "iron"),
@@ -981,6 +992,7 @@ function load(){
 		Upgrades.applyGains(myTown.Buildings.Farm, myTown.Buildings.LumberMill, myTown.Buildings.Mine); // tool bonuses follow the number of tools
 		myTown.loadTiles(savegame.tiles, savegame.mapWidth);
 		myTown.loadTileLevels(savegame.tileLevels, savegame.mapWidth);
+		myTown.loadFarmAnimals(savegame.farmAnimals, savegame.mapWidth);
 		signedUp = savegame.signedUp === true;
 		// Fire guards no longer exist: their familiars are free to work elsewhere again
 		if (savegame.fireGuard > 0) Familiars.notWorking += savegame.fireGuard;
@@ -1032,7 +1044,7 @@ function mapSnapshot(){
 	let levels = "";
 	for (let i = 0; i < count; i++){
 		const type = myTown.tiles["tile" + i];
-		tiles += Number.isInteger(type) && type > 0 && type <= 23 ? type.toString(36) : 0; // 10 to 23 are written as a to n
+		tiles += Number.isInteger(type) && type > 0 && type <= 24 ? type.toString(36) : 0; // 10 to 24 are written as a to o
 		levels += (myTown.tileLevels["tile" + i] || 0).toString(36).slice(0, 1);
 	}
 	return { width: myTown.mapWidth, height: myTown.mapHeight, tiles, levels };
@@ -1092,7 +1104,7 @@ async function syncPlayerFile(){
 let importing = false; // while a character is being imported nothing may overwrite the new save
 function save(){
 	if (importing) return;
-	const data = { signedUp, tiles: myTown.tiles, tileLevels: myTown.tileLevels, mapWidth: myTown.mapWidth, mapHeight: myTown.mapHeight };
+	const data = { signedUp, tiles: myTown.tiles, tileLevels: myTown.tileLevels, farmAnimals: myTown.farmAnimals, mapWidth: myTown.mapWidth, mapHeight: myTown.mapHeight };
 	for (const [key, [get]] of Object.entries(saveFields)) data[key] = get();
 
 	try {

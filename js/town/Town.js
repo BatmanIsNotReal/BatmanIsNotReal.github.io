@@ -11,6 +11,7 @@ import BloodTemple from './buildings/BloodTemple.js';
 import Defence from './buildings/Defence.js';
 import FishingPier from './buildings/FishingPier.js';
 import Tenement from './buildings/Tenement.js';
+import BloodFarm, { ANIMALS, DEFAULT_ANIMAL, farmOutput } from './buildings/BloodFarm.js';
 import { analyseTrade, ROAD_TYPES } from '../trade/routes.mjs';
 import { UPGRADABLE, MAX_LEVEL, ROOM_PER_LEVEL, outputMultiplier, costFor, effectText } from './BuildingUpgrades.js';
 
@@ -29,7 +30,7 @@ export const UPKEEP_ROUNDS = 6;
 const UPKEEP = {
     1: { wood: 2 }, 4: { wood: 3 }, 5: { wood: 3 }, 7: { wood: 3 }, 8: { stone: 5 },
     10: { wood: 3 }, 11: { wood: 5 }, 12: { stone: 6 }, 15: { wood: 5 }, 16: { wood: 8 }, 18: { wood: 6 },
-    22: { wood: 4 }, 23: { stone: 6 },
+    22: { wood: 4 }, 23: { stone: 6 }, 24: { wood: 8 },
     17: { stone: 1 }, 19: { stone: 1, wood: 2 }, 20: { stone: 1 }, 21: { stone: 1 },
 };
 const UPKEEP_LEVEL_FACTOR = 0.2;
@@ -47,6 +48,7 @@ export default class Town{
         }
         this.routeBlocks = {}; // direction -> rounds left that highwaymen keep a trade route shut (set by the war)
         this.neglected = new Set(); // tile ids of buildings in disrepair (unpaid upkeep)
+        this.farmAnimals = {}; // blood farms: tile id -> animal (no entry = rats)
         this.tileLevels = {}; // upgrade level of the buildings: tile id -> 1..10 (no entry = level 0)
         this.Buildings ={
             Grass: new Grass("grass", "a patch of grass", 0, '../../../src/grass.png'),
@@ -67,6 +69,7 @@ export default class Town{
             EnemyOutpost: new Rock("Enemy outpost", "a raiding outpost", 0, '../../../src/enemyoutpost.png'),
             Held: new Rock("Held by the enemy", "a building taken by raiders", 0, '../../../src/heldtile.png'),
             Forest: new Forest("Forest", "a forest", 0, '../../../src/forest.png'),
+            BloodFarm: new BloodFarm("Blood farm", "a pen of animals that makes blood and flesh", '../../../src/bloodfarm.png', { wood: 1500, iron: 200, bronze: 50, gold: 5 }, 5, 24),
             Tenement: new Tenement("Tenement", "a stone block of flats with room for many familiars", 24, '../../../src/tenement.png', { wood: 600, stone: 400, iron: 60, gold: 5 }),
             Hut: new Hut("Hut", "a small hut", 4, '../../../src/smallHut.png', 100),
             Mine: new Mine("Mine", "a mine", 10, '../../../src/mine.png', 1000, 10),
@@ -286,6 +289,7 @@ export default class Town{
 
     createTiles(document){
         let table = document.getElementById("map");
+        table.style.setProperty("--map-cols", this.mapWidth);
         let current = 0;
         for (let a = 0; a < this.mapHeight; a++){
             let t = document.createElement('tr');
@@ -313,6 +317,7 @@ export default class Town{
     // 9% mountains and 22% forest, the rest is grass for buildings.
     newTileMap(document){
         this.tileLevels = {};
+        this.farmAnimals = {};
         const width = this.mapWidth;
         const height = this.mapHeight;
         const count = width * height;
@@ -417,6 +422,7 @@ export default class Town{
             21: B.ForestRoad,
             22: B.FishingPier,
             23: B.Tenement,
+            24: B.BloodFarm,
         }[type]?.imgsrc;
     }
 
@@ -458,7 +464,7 @@ export default class Town{
         if (!saved || typeof saved !== "object" || !(savedWidth > 0)) return;
         for (const [name, type] of Object.entries(saved)){
             const match = /^tile(\d+)$/.exec(name);
-            if (!match || !Number.isInteger(type) || type < 0 || type > 23) continue;
+            if (!match || !Number.isInteger(type) || type < 0 || type > 24) continue;
             const index = Number(match[1]);
             const row = Math.floor(index / savedWidth);
             const col = index % savedWidth;
@@ -668,6 +674,9 @@ export default class Town{
             lines.push("about " + perMinute(0.251 * avg(6 * gain, 20 * gain)) + " stone");
             lines.push("about " + perMinute(0.101 * avg(5 * gain, 20 * gain)) + " bronze");
             lines.push("about " + perMinute(0.026 * avg(2 * gain, 12 * gain)) + " gold");
+        } else if (type === 24){
+            const out = farmOutput(this.animalOf(id), level);
+            lines.push(ANIMALS[this.animalOf(id)].name.toLowerCase() + ": " + (Math.round(out.blood * 60 * 10) / 10).toLocaleString("en-US") + " blood and " + (Math.round(out.flesh * 60 * 10) / 10).toLocaleString("en-US") + " flesh");
         } else if (type === 1 || type === 23){
             const p = b.birthPercent / 100;
             lines.push("a new familiar about every " + (Math.round(1 / p / 6 * 10) / 10) + " minutes (when there is room)");
@@ -807,12 +816,62 @@ export default class Town{
         familiar.addMaxLimit(-info.room);
         this.Buildings[info.key].ammount = Math.max(0, this.Buildings[info.key].ammount - 1);
         delete this.tileLevels[tileId];
+        delete this.farmAnimals[tileId];
         this.tiles[tileId] = info.leaves;
         this.updateTileImages(document);
         const back = info.refunds.map((refund) => refund.amount + " " + refund.label).join(", ");
         const message = "You demolished your " + info.name.toLowerCase() + (back ? " and recovered " + back + "." : ".");
         if (updatebox) updatebox.townUpdatesAdd(message, document);
         return { ok: true, message };
+    }
+
+    // ---------- Blood farm animals ----------
+    animalOf(id){
+        return ANIMALS[this.farmAnimals[id]] ? this.farmAnimals[id] : DEFAULT_ANIMAL;
+    }
+
+    // What the animal menu of a blood farm shows (null on any other tile)
+    animalInfo(id, inventory){
+        if (this.tiles[id] !== 24) return null;
+        const level = this.levelOf(id);
+        const current = this.animalOf(id);
+        return {
+            tileId: id, current,
+            options: Object.entries(ANIMALS).map(([key, animal]) => {
+                const out = farmOutput(key, level);
+                const price = Object.entries(animal.price).map(([kind, need]) => ({ kind, label: kind === "humanFood" ? "human food" : kind, need, have: inventory.items[kind] || 0, short: (inventory.items[kind] || 0) < need }));
+                return { key, name: animal.name, blood: out.blood, flesh: out.flesh, price, current: key === current, canAfford: price.every((p) => !p.short) };
+            }),
+        };
+    }
+
+    // Changes the animal of a farm (the new animals are paid for; the old ones are not paid back). Returns { ok, message }.
+    setAnimal(id, key, inventory, updatebox, document){
+        if (this.tiles[id] !== 24) return { ok: false, message: "There is no blood farm here." };
+        const animal = ANIMALS[key];
+        if (!animal) return { ok: false, message: "Unknown animal." };
+        if (this.animalOf(id) === key) return { ok: false, message: "This farm already keeps " + animal.name.toLowerCase() + "." };
+        const missing = Object.keys(animal.price).filter((kind) => (inventory.items[kind] || 0) < animal.price[kind]);
+        if (missing.length) return { ok: false, message: "You do not have enough " + missing.map((k) => k === "humanFood" ? "human food" : k).join(", ") + "." };
+        for (const kind of Object.keys(animal.price)) inventory.items[kind] -= animal.price[kind];
+        this.farmAnimals[id] = key;
+        if (updatebox) updatebox.townUpdatesAdd("A blood farm now keeps " + animal.name.toLowerCase() + ".", document);
+        return { ok: true, message: "The farm now keeps " + animal.name.toLowerCase() + "." };
+    }
+
+    // Puts the saved animals onto the map (same row/column handling as loadTileLevels)
+    loadFarmAnimals(saved, savedWidth = 40){
+        this.farmAnimals = {};
+        if (!saved || typeof saved !== "object" || !(savedWidth > 0)) return;
+        for (const [name, animal] of Object.entries(saved)){
+            const match = /^tile(\d+)$/.exec(name);
+            if (!match || !ANIMALS[animal]) continue;
+            const index = Number(match[1]);
+            const row = Math.floor(index / savedWidth), col = index % savedWidth;
+            if (row >= this.mapHeight || col >= this.mapWidth) continue;
+            const id = "tile" + (row * this.mapWidth + col);
+            if (this.tiles[id] === 24) this.farmAnimals[id] = animal;
+        }
     }
 
     // Puts saved levels onto the map (same row/column handling as loadTiles)
@@ -851,6 +910,12 @@ export default class Town{
         run(this.Buildings.Mine, 4, (levels) => this.Buildings.Mine.updateTen(inv, document, updatebox, levels));
         run(this.Buildings.Farm, 5, (levels) => this.Buildings.Farm.updateTen(inv, document, updatebox, levels));
         run(this.Buildings.FishingPier, 22, (levels) => this.Buildings.FishingPier.updateTen(inv, document, updatebox, levels));
+        // blood farms: each works with its own animal
+        {
+            const farms = [];
+            for (const id in this.tiles) if (this.tiles[id] === 24 && !this.neglected.has(id)) farms.push({ animal: this.animalOf(id), level: this.tileLevels[id] || 0 });
+            this.Buildings.BloodFarm.updateTen(inv, document, updatebox, farms);
+        }
         run(this.Buildings.LumberMill, 7, (levels) => this.Buildings.LumberMill.updateTen(inv, document, updatebox, levels));
     }
 

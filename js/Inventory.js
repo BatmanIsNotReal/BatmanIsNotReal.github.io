@@ -10,6 +10,7 @@ export default class Inventory{
             stone: 0,
             bronze: 0,
             gold: 0,
+            flesh: 0,
         }
         this.newHumanFoodPerRound = 0;
         this.newBloodPerRound = 0;
@@ -99,6 +100,18 @@ export default class Inventory{
 
     addBronze(ammount){
         this.items.bronze = this.items.bronze + ammount;
+    }
+
+    addFlesh(ammount){
+        this.items.flesh = (this.items.flesh || 0) + ammount;
+    }
+
+    getFleshAmmount(){
+        return Math.floor(this.items.flesh || 0);
+    }
+
+    useFlesh(ammount){
+        this.items.flesh = (this.items.flesh || 0) - ammount;
     }
 
     addGold(ammount){

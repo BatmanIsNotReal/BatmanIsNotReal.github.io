@@ -141,6 +141,19 @@ img {
 
 #map td { padding: 0; line-height: 0; }
 
+/* Only the rows you can see are drawn. Every row is a strip of tiles with a known size, and
+   content-visibility lets the browser skip laying out and painting the rows that are scrolled out of
+   sight (a big saving when zoomed in). --map-cols is set when the tiles are made. */
+#map { display: block; width: calc(var(--tile-size) * var(--map-cols, 80)); }
+#map tr {
+	display: flex;
+	width: 100%;
+	height: var(--tile-size);
+	content-visibility: auto;
+	contain-intrinsic-size: auto calc(var(--tile-size) * var(--map-cols, 80)) auto var(--tile-size);
+}
+#map td { flex: 0 0 var(--tile-size); }
+
 /* The tile size follows the zoom (this overrides the width/height attributes) */
 #map td,
 img.tile {
@@ -305,3 +318,9 @@ body.map-window .map-scroll {
 .upgrade-content .upgrade-divider { margin: 1rem 0 0.75rem; border: 0; border-top: 1px solid var(--line); }
 .upgrade-content .demolish-note { margin: 0.5rem 0 0; font-size: 1rem; color: var(--bone-dim); }
 .upgrade-content .demolish-confirm { background-color: var(--blood); color: #fff; }
+
+/* Blood farm: choosing the animals (js/town/UpgradeMenu.js) */
+.upgrade-animals { margin: 0.5rem 0; }
+.animal-options { display: flex; flex-direction: column; gap: 0.35rem; }
+.animal-option { text-align: left; }
+.animal-option.animal-current { outline: 2px solid var(--gold); }
