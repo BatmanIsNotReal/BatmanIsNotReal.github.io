@@ -682,10 +682,8 @@ export default class Town{
             lines.push("about " + perMinute(0.251 * avg(6 * gain, 20 * gain)) + " stone");
             lines.push("about " + perMinute(0.101 * avg(5 * gain, 20 * gain)) + " bronze");
             lines.push("about " + perMinute(0.026 * avg(2 * gain, 12 * gain)) + " gold");
-        } else if (type === 25){
-            lines.push("room for " + cryptRoom(level) + " places in the army");
-        } else if (type === 26){
-            lines.push("drains " + bodiesPerRound(level) + (bodiesPerRound(level) === 1 ? " body" : " bodies") + " every 10 seconds");
+        } else if (type === 25 || type === 26){
+            // crypts and extractors earn nothing: what they give is already shown in the "Now" line of the menu
         } else if (type === 24){
             const out = farmOutput(this.animalOf(id), level);
             lines.push(ANIMALS[this.animalOf(id)].name.toLowerCase() + ": " + (Math.round(out.blood * 60 * 10) / 10).toLocaleString("en-US") + " blood and " + (Math.round(out.flesh * 60 * 10) / 10).toLocaleString("en-US") + " flesh");
