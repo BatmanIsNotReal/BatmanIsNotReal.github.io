@@ -911,7 +911,7 @@ export default class Tavern {
 		x = Math.round(x); y = Math.round(y);
 		ctx.save();
 		ctx.fillStyle = "rgba(0,0,0,0.32)";
-		const wide = { chair: 20, table: [46, 50, 76, 46, 52][v] || 50, sofa: 62, fireplace: 64, rare: v === 10 ? 48 : v === 11 ? 36 : 26 }[type.kind];
+		const wide = { chair: 20, table: [46, 50, 76, 46, 52][v] || 50, sofa: 62, fireplace: 64, rare: v === 10 ? 48 : v === 11 ? 36 : v >= 15 ? 28 : 26 }[type.kind];
 		ctx.beginPath(); ctx.ellipse(x, y + 14, wide, 7, 0, 0, 6.3); ctx.fill();
 		if (type.kind === "chair") this.paintChair(ctx, x, y, v);
 		else if (type.kind === "table") this.paintTableItem(ctx, x, y, v);
@@ -988,10 +988,36 @@ export default class Tavern {
 			pedestal("#2a2038"); const g = 0.6 + 0.4 * Math.sin(t * 2);
 			const gl = ctx.createRadialGradient(x, y - 48, 4, x, y - 48, 54); gl.addColorStop(0, `rgba(190,120,255,${0.5 * g})`); gl.addColorStop(1, "rgba(190,120,255,0)"); ctx.fillStyle = gl; ctx.fillRect(x - 56, y - 104, 112, 112);
 			E("#6a3aa8", 0, -46, 20, 20); E(`rgba(220,180,255,${0.5 + 0.3 * g})`, -6, -52, 9, 9); E("rgba(255,255,255,0.7)", -8, -56, 3, 3);
-		} else { // gilded mirror
+		} else if (v === 14) { // gilded mirror
 			R("#1a1008", -32, -132, 64, 138); R("#c9a45f", -30, -130, 60, 134); R("#8a6a28", -26, -126, 52, 126);
 			R("#b8d4e4", -22, -122, 44, 118); ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.beginPath(); ctx.moveTo(x - 10, y - 122); ctx.lineTo(x + 2, y - 122); ctx.lineTo(x - 16, y - 4); ctx.lineTo(x - 22, y - 4); ctx.fill();
 			R("#c9a45f", -34, 4, 12, 6); R("#c9a45f", 22, 4, 12, 6);
+		} else if (v === 15) { // statue of Gnarlfang, the Rat King
+			pedestal("#5a5048"); E("#8a7a68", 0, -44, 24, 16); E("#8a7a68", 22, -56, 12, 10);
+			E("#8a7a68", 14, -66, 5, 7); E("#8a7a68", 26, -68, 5, 7); R("#c4381c", 27, -60, 3, 3);
+			ctx.strokeStyle = "#8a7a68"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x - 22, y - 42); ctx.quadraticCurveTo(x - 46, y - 44, x - 40, y - 74); ctx.stroke();
+			R("#e8c070", 18, -78, 14, 5); R("#e8c070", 18, -84, 3, 6); R("#e8c070", 24, -84, 3, 6); R("#e8c070", 30, -84, 3, 6);
+		} else if (v === 16) { // statue of Marrowgrin, the Bone Warden
+			pedestal("#8a8470"); E("#efe9d2", 0, -92, 11, 12); R("#17121c", -6, -96, 4, 5); R("#17121c", 2, -96, 4, 5); R("#17121c", -3, -84, 6, 3);
+			R("#efe9d2", -3, -80, 6, 40); for (let r = 0; r < 4; r++) R("#efe9d2", -14, -74 + r * 9, 28, 3);
+			R("#efe9d2", -22, -78, 4, 36); R("#efe9d2", 18, -78, 4, 36);
+			R("#c0c0cc", 26, -128, 4, 96); R("#8a6a28", 20, -100, 16, 4);
+		} else if (v === 17) { // statue of Countess Sanguine
+			pedestal("#6a4048"); E("#e8d8d8", 0, -96, 9, 10);
+			ctx.fillStyle = "#c8b4b4"; ctx.beginPath(); ctx.moveTo(x - 9, y - 86); ctx.lineTo(x + 9, y - 86); ctx.lineTo(x + 30, y - 26); ctx.lineTo(x - 30, y - 26); ctx.fill();
+			R("#a01830", -4, -86, 8, 58); R("#a01830", -8, -108, 16, 4); R("#e8d8d8", -22, -80, 6, 26); R("#e8d8d8", 16, -80, 6, 26);
+			E("#a01830", 22, -86, 6, 6); R("#e8c070", -6, -112, 12, 4);
+		} else if (v === 18) { // statue of Infernath, the Cinder Tyrant
+			pedestal("#3a2420"); const g = 0.6 + 0.4 * Math.sin(t * 4);
+			R("#4a3a36", -22, -84, 44, 58); R("#3a2c28", -16, -26, 12, 22); R("#3a2c28", 4, -26, 12, 22); E("#4a3a36", 0, -98, 14, 14);
+			ctx.fillStyle = "#4a3a36"; ctx.beginPath(); ctx.moveTo(x - 12, y - 106); ctx.lineTo(x - 26, y - 132); ctx.lineTo(x - 6, y - 110); ctx.fill(); ctx.beginPath(); ctx.moveTo(x + 12, y - 106); ctx.lineTo(x + 26, y - 132); ctx.lineTo(x + 6, y - 110); ctx.fill();
+			R(`rgba(255,130,40,${g})`, -8, -102, 5, 4); R(`rgba(255,130,40,${g})`, 3, -102, 5, 4); R(`rgba(255,100,20,${g * 0.8})`, -10, -70, 20, 10);
+		} else { // statue of Nyxoth, the Hollow King
+			pedestal("#2a2038"); const g = 0.6 + 0.4 * Math.sin(t * 2.5);
+			const gl = ctx.createRadialGradient(x, y - 70, 6, x, y - 70, 60); gl.addColorStop(0, `rgba(150,90,230,${0.4 * g})`); gl.addColorStop(1, "rgba(150,90,230,0)"); ctx.fillStyle = gl; ctx.fillRect(x - 62, y - 132, 124, 124);
+			ctx.fillStyle = "#2a1c4a"; ctx.beginPath(); ctx.moveTo(x - 10, y - 110); ctx.lineTo(x + 10, y - 110); ctx.lineTo(x + 26, y - 26); ctx.lineTo(x - 26, y - 26); ctx.fill();
+			E("#120a28", 0, -98, 11, 12); R(`rgba(190,140,255,${g})`, -6, -100, 4, 4); R(`rgba(190,140,255,${g})`, 2, -100, 4, 4);
+			R("#c9a45f", -10, -114, 20, 4); R("#c9a45f", -10, -120, 3, 6); R("#c9a45f", -1, -122, 3, 8); R("#c9a45f", 7, -120, 3, 6);
 		}
 	}
 

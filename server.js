@@ -353,7 +353,7 @@ async function handlePlayer(req, res) {
 // so they can be faked. This is a showcase, not a ranking you can trust blindly.
 const isProfileRateLimited = createRateLimiter(20, 60000);
 const isProfileReadRateLimited = createRateLimiter(60, 60000);
-const AVATAR_KEYS = { skin: 6, hairStyle: 12, hairColor: 8, eyes: 5, eyeColor: 6, mouth: 5, cloak: 19, cloakColor: 8, accessory: 7, weapon: 7 };
+const AVATAR_KEYS = { skin: 6, hairStyle: 17, hairColor: 8, eyes: 5, eyeColor: 6, mouth: 5, cloak: 34, cloakColor: 8, accessory: 7, weapon: 12 };
 const MAX_BIO_LENGTH = 150;
 const ATTRIBUTE_KEYS = ["health", "defence", "strength", "magic"];
 const POINTS_PER_LEVEL = 5;
@@ -1067,6 +1067,26 @@ function ugRoom(dungeon) {
 			wsSend(conn, { t: "loot", kind, dungeon: dungeonId, item, name, isNew, owned: player[list] });
 			if (isNew) postChatAnnouncement(`${player.vampireName} found "${name}" in ${room.dungeon.name}!`, CRIER_NAME);
 		},
+		onStatue(pid, dungeonId) {
+			const conn = room.conns.get(pid);
+			const player = conn && players.get(conn.playerId);
+			const boss = RULES.bossOf(dungeonId);
+			if (!player || !boss) return;
+			const owned = furnitureOf(player);
+			owned[boss.statue] = (owned[boss.statue] || 0) + 1;
+			savePlayers();
+			wsSend(conn, { t: "statue", dungeon: dungeonId, id: boss.statue, name: boss.statueName });
+			postChatAnnouncement(`${player.vampireName} won the ${boss.statueName} from ${boss.name}!`, CRIER_NAME);
+		},
+		onBossSpawn(boss) {
+			for (const c of room.conns.values()) wsSend(c, { t: "boss", name: boss.name, state: "spawn" });
+			postChatAnnouncement(`${boss.name} has awoken in ${room.dungeon.name}!`, CRIER_NAME);
+		},
+		onBossKill(boss, winners) {
+			const names = winners.map((id) => { const c = room.conns.get(id); return c && c.name; }).filter(Boolean);
+			for (const c of room.conns.values()) wsSend(c, { t: "boss", name: boss.name, state: "dead", winners: names });
+			postChatAnnouncement(`${boss.name} has fallen in ${room.dungeon.name}!${names.length ? " Slayers: " + names.join(", ") + "." : ""}`, CRIER_NAME);
+		},
 		onDeath(pid, by, killerPid) {
 			// Dying costs a share of wood, iron, bronze and gold. The server works it out from what it last heard
 			// of the player's stores, so that it can hand exactly that to the vampire who made the kill.
@@ -1350,12 +1370,12 @@ async function handleFriends(req, res) {
 }
 
 // ---------- Mansions and furniture ----------
-// A player with level 6 can buy a mansion on their map. Its room is an empty hall that other players can visit
+// A player with level 5 can buy a mansion on their map. Its room is an empty hall that other players can visit
 // (the tavern's room code is used, with room "m:<owner id>"). Furniture is found when an enemy outpost is
 // destroyed and is kept on the server: player.furniture = { typeId: count } is what a player owns,
 // mansions.get(ownerId).items = [{ uid, type, x, y }] is what stands in their mansion.
 const mansions = new Map();
-const HOUSE_LEVEL = 6;
+const HOUSE_LEVEL = 5;
 const OUTPOST_DROP_CHANCE = Number(process.env.DROP_CHANCE || 0.6);
 const DROP_COOLDOWN_MS = process.env.DROP_COOLDOWN_MS ? Number(process.env.DROP_COOLDOWN_MS) : 15000;
 const dropAt = new Map();

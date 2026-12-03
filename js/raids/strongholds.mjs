@@ -23,10 +23,10 @@ export function stageStrength(faction, stage, clears, level) {
 }
 
 // What a won stage gives: the usual loot (a bit less), plus blood and flesh. The last stage pays double.
-export function stageLoot(strength, stage) {
+export function stageLoot(strength, stage, level = STRENGTH_FLOOR_LEVEL) {
 	const last = stage === STAGE_MULT.length - 1;
 	const m = (last ? 1.2 : 0.6);
-	const base = loot(strength);
+	const base = loot(strength, level);
 	const out = {};
 	for (const k of Object.keys(base)) out[k] = Math.round(base[k] * m);
 	out.blood = Math.round(strength * (last ? 8 : 4));

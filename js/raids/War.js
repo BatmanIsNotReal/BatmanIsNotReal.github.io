@@ -12,7 +12,7 @@ import { UNLOCK_LEVEL, STAGES, STAGE_MULT, RAID_WEAKEN, FINAL_DELAY_ROUNDS, fres
 import { fight } from "../army/battle.mjs";
 import { UNIT_BY_KEY } from "../army/units.mjs";
 import { WEATHER, WEATHER_KEYS, rollWeather, weatherRounds } from "../army/weather.mjs";
-import { INTEL, INTEL_ROUNDS, SCOUT_SUCCESS, SPY_CAUGHT_ALERT, TOWER_BURN_RADIUS, TOWER_BURN_CHANCE, BAIT_SHARE, BAIT_SORTIE, BAIT_COOLDOWN, spyChance, scoutCost, spyCost, intelText } from "./intel.mjs";
+import { INTEL, INTEL_ROUNDS, SCOUT_NOTICED, SCOUT_ESCAPE, SCOUT_ALERT, RAZE_TYPES, RAZE_CHANCE, RAZE_SALVAGE, SPY_CAUGHT_ALERT, TOWER_BURN_RADIUS, TOWER_BURN_CHANCE, BAIT_SHARE, BAIT_SORTIE, BAIT_COOLDOWN, spyChance, scoutCost, spyCost, intelText } from "./intel.mjs";
 
 const FACTION_OF = (war, h) => war.outposts.find((x) => x.id === h.by)?.faction || "bandits";
 const STEAL_KINDS = ["wood", "iron", "bronze", "gold", "stone"];
@@ -113,7 +113,7 @@ export default class War {
 		const result = this.battle(share, faction, strength * 0.8, { youAttack: true, walls: strength * 0.2 });
 		const lines = [`Your army marched on ${STAGES[faction][s.stage].toLowerCase()} of ${FACTIONS[faction].name} (stage ${s.stage + 1} of ${STAGE_MULT.length}).`];
 		if (result.attackerWins) {
-			const prize = stageLoot(strength, s.stage);
+			const prize = stageLoot(strength, s.stage, this.levelNow());
 			this.reward(prize);
 			this.inventory.addBlood(prize.blood);
 			this.inventory.addFlesh(prize.flesh);
@@ -520,6 +520,18 @@ export default class War {
 				o.strength += survivors;
 				lines.push(`The raiders beat your army, but the fort's walls held and your ${what} was spared. The fort is badly damaged (${Math.round(this.damage[fort] * 100)}%).`);
 			}
+		} else if (RAZE_TYPES.includes(this.town.tiles[target]) && (() => { const i = this.town.demolishInfo(target, this.familiars); return i && !i.blocked; })() && this.random() < RAZE_CHANCE) {
+			title = "Building razed";
+			const info = this.town.demolishInfo(target, this.familiars);
+			const result = this.town.demolishTile(target, this.inventory, this.familiars, null, this.document);
+			const back = [];
+			if (result.ok && info) for (const refund of info.refunds) {
+				const lose = Math.floor(refund.amount * (1 - RAZE_SALVAGE));
+				this.inventory.items[refund.kind] -= lose;
+				back.push((refund.amount - lose).toLocaleString("en-US") + " " + refund.label);
+			}
+			o.strength += survivors * 0.5;
+			lines.push(`The raiders won and razed your ${what} to the ground. You salvaged ${back.length ? back.join(", ") : "nothing"} from the ruins. Build a new one, or destroy the camp so it cannot happen again.`);
 		} else {
 			title = "Building taken";
 			this.capture(target, o.id, survivors * 0.5);
@@ -592,10 +604,17 @@ export default class War {
 		if (!o) return { ok: false, lines: ["There is no outpost here."] };
 		const problem = this.pay(this.intelCosts().scout);
 		if (problem) return { ok: false, lines: [problem] };
-		if (this.random() > SCOUT_SUCCESS) return { ok: true, lines: ["Your scout never came back. The camp is watched too closely right now."] };
+		const lines = [];
+		if (this.random() < SCOUT_NOTICED) {
+			const wx = this.weatherInfo();
+			const escape = SCOUT_ESCAPE[wx.kind] ?? 0.5;
+			if (this.random() >= escape) return { ok: true, lines: [`Your scout was noticed and caught. The ${wx.name.toLowerCase()} did not hide him well enough (${Math.round(escape * 100)}% to escape).`] };
+			o.strength = Math.max(o.strength, Math.min(this.capOf(o) * 1.1, o.strength * (1 + SCOUT_ALERT)));
+			lines.push(`Your scout was noticed, but the ${wx.name.toLowerCase()} let him slip away (${Math.round(escape * 100)}% to escape). The camp is alerted and a little stronger.`);
+		}
 		if (!o.intel || o.intel.level < INTEL.SCOUT) o.intel = { level: INTEL.SCOUT, left: INTEL_ROUNDS };
 		else o.intel.left = INTEL_ROUNDS;
-		const lines = [`Your scout has watched the camp of ${FACTIONS[o.faction].name}. The defenders are ${this.intelAbout(o.faction, o.strength * 1.25, o)}.`];
+		lines.push(`Your scout has watched the camp of ${FACTIONS[o.faction].name}. The defenders are ${this.intelAbout(o.faction, o.strength * 1.25, o)}.`);
 		const out = this.raids.filter((r) => r.outpost === id);
 		if (out.length) {
 			for (const r of out) r.warned = true;
@@ -618,7 +637,7 @@ export default class War {
 		}
 		const lines = ["Your spy was caught and is gone."];
 		if (this.random() < SPY_CAUGHT_ALERT) {
-			o.strength = Math.min(this.capOf(o) * 1.1, o.strength * 1.1);
+			o.strength = Math.max(o.strength, Math.min(this.capOf(o) * 1.1, o.strength * 1.1));
 			o.nextRaid = Math.max(1, o.nextRaid - 10);
 			lines.push("Before he died he alerted the camp: it is 10% stronger and will raid sooner.");
 		}
@@ -666,7 +685,7 @@ export default class War {
 			let freed = 0;
 			for (const hid of Object.keys(this.held)) if (this.held[hid].by === id) { this.restore(hid); freed++; }
 			if (this.raids.some((x) => x.outpost === id)) { this.raids = this.raids.filter((x) => x.outpost !== id); lines.push("The raiders on the march have lost their home and scatter."); }
-			const prize = loot(o.strength);
+			const prize = loot(o.strength, this.levelNow());
 			this.reward(prize);
 			if (this.onOutpostDestroyed) this.onOutpostDestroyed();
 			if (this.nextOutpost === null) this.nextOutpost = 40 + Math.floor(this.random() * 40);

@@ -7,7 +7,13 @@ import { enemyForce, FACTION_FORMATION, FORMATIONS } from "../army/battle.mjs";
 
 export const INTEL = { NONE: 0, TOWER: 1, SCOUT: 2, SPY: 3 };
 export const INTEL_ROUNDS = 60;          // how long scout and spy reports stay fresh (10 minutes)
-export const SCOUT_SUCCESS = 0.9;        // chance a scout comes back with a report
+export const SCOUT_NOTICED = 0.25;       // chance a scout is noticed by the camp
+// ...and then the weather decides whether he slips away (he still brings his report, but the camp is alerted)
+export const SCOUT_ESCAPE = { fog: 0.8, darkNight: 0.8, rain: 0.6, storm: 0.6, cursedSun: 0.5, bloodMoon: 0.5, blueSky: 0.3 };
+export const SCOUT_ALERT = 0.05;         // a camp that noticed a scout grows this much stronger
+export const RAZE_TYPES = [10, 11, 27];  // watch towers, guard outposts and patrol camps can be razed by a winning raid
+export const RAZE_CHANCE = 0.15;         // chance that a winning raid razes such a building instead of taking it
+export const RAZE_SALVAGE = 0.5;         // the share of the usual demolish refund you get from the ruins
 export const SPY_SUCCESS = 0.6;          // chance a spy gets in; every watch tower adds 5 points, at most 75%
 export const SPY_CAUGHT_ALERT = 0.5;     // chance a caught spy alerts the camp (it grows 10% stronger)
 export const TOWER_BURN_RADIUS = 6;      // a camp this close to a watch tower may raid and burn it

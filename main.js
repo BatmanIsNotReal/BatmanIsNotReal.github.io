@@ -56,7 +56,7 @@ let signedUp = false; // true once the player has chosen their names
 const Attributes = defaultAttributes();
 const Profile = { avatar: null, bio: "", accent: 0, isPublic: true, showResources: true, showMap: true, helmet: 0, helmetsOwned: [], hairsOwned: [], robesOwned: [], shirtsOwned: [], armorsOwned: [], weaponsOwned: [] };
 const ownedParts = () => ({ hair: Profile.hairsOwned, robe: Profile.robesOwned, shirt: Profile.shirtsOwned, armor: Profile.armorsOwned, weapon: Profile.weaponsOwned });
-const cleanOwned = (list) => Array.isArray(list) ? list.filter((n) => Number.isInteger(n) && n >= 1 && n <= 6) : [];
+const cleanOwned = (list) => Array.isArray(list) ? list.filter((n) => Number.isInteger(n) && n >= 1 && n <= 12) : [];
 let myTown = new Town(houseSize, xpRates);
 const Upgrades = new Upgrade();
 
@@ -79,7 +79,7 @@ myTown.armySlots = () => army.slotsUsed();
 myTown.createTiles(document);
 
 //familiar vars
-let Familiars = new Familiar(0, 500, 0, 2, 0, 2, 0, 2, 0);
+let Familiars = new Familiar(0, 50, 0, 2, 0, 2, 0, 2, 0);
 
 //Timers
 const Timer = new Timers();
@@ -488,6 +488,12 @@ function displayUpdate(){
 	document.getElementById("attributePointsStat").textContent = attributePoints;
 	document.getElementById("attributePointsLine").classList.toggle("has-points", attributePoints > 0);
 	document.getElementById("xpReturnDisplayStat").innerHTML = House.xpReturnDisplay();
+	const xpBar = document.getElementById("xpBar");
+	if (xpBar){
+		const share = Math.max(0, Math.min(1, House.xp / House.xpNext));
+		xpBar.style.width = (share * 100).toFixed(1) + "%";
+		xpBar.parentElement.title = (share * 100).toFixed(1) + "% of the way to level " + (House.level + 1);
+	}
 	
 	//gathering
 	document.getElementById("humanFoodGather").innerHTML = Familiars.getHumanFoodGather();
@@ -769,7 +775,7 @@ signUpForm.addEventListener("submit", async (event) => {
 			button.className = "helmet-choice";
 			button.disabled = !owned;
 			button.setAttribute("aria-pressed", String(helmet === number));
-			button.title = owned ? HELMETS[number].name : "Not found yet: " + DUNGEONS[number - 1].name + " (1 in 800 kills)";
+			button.title = owned ? HELMETS[number].name : "Not found yet: " + (number <= DUNGEONS.length - 1 && number <= 5 ? DUNGEONS[number - 1].name + " (1 in 800 kills)" : "dropped by a dungeon boss");
 			if (owned){
 				const canvas = document.createElement("canvas");
 				drawAvatar(canvas, builder.getValue(), number);

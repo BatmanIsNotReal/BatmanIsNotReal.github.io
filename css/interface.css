@@ -353,3 +353,21 @@ body.map-window .map-scroll {
 .weather-badge[data-weather="bloodMoon"] { background: #3a0d14; border-color: var(--blood-bright, #c0202e); color: #ffd9d9; }
 .weather-badge[data-weather="cursedSun"] { background: #3a2a0d; border-color: #d9a441; color: #ffe9b8; }
 .weather-badge[data-weather="darkNight"] { background: #0c0c1c; border-color: #3a3a7a; }
+
+.xp-bar { height: 0.6rem; margin: 0.15rem 0 0.5rem; background: #1b1118; border: 1px solid #5a2a34; border-radius: 3px; overflow: hidden; }
+.xp-bar-fill { height: 100%; width: 0; background: linear-gradient(90deg, #7a1424, #c0202e 70%, #e0604f); transition: width 0.4s ease; }
+@media (prefers-reduced-motion: reduce) { .xp-bar-fill { transition: none; } }
+a.button { text-decoration: none; color: inherit; }
+
+.war-section { margin: 0.5rem 0; padding: 0.5rem 0.7rem; background: #1b1118; border: 1px solid #4a2a32; text-align: left; }
+.war-section h4 { margin: 0 0 0.35rem; color: #d9a441; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.war-section .war-fact { display: flex; gap: 0.6rem; margin: 0.2rem 0; }
+.war-fact-label { flex: 0 0 8.5rem; color: #a89aa0; }
+.war-fact-value { flex: 1; }
+.war-alert { border-color: #c0202e; background: #2a0d14; }
+.war-report { border-color: #d9a441; background: #231a0c; }
+.war-report p { margin: 0.25rem 0; }
+.war-buttons { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+.war-section .war-fact { font-size: 0.85rem; }
+.war-fact-label { flex-basis: 7rem; }
+.war-section p { font-size: 0.85rem; }

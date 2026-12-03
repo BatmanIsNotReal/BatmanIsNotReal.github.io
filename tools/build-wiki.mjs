@@ -58,8 +58,31 @@ for (const d of R.DUNGEONS) {
 		title: d.name, category: "Dungeons", noAuto: false,
 		infobox: [["Player level", d.pvp ? `${d.min} and up` : `${d.min} to ${d.max}`], ["Kind", d.pvp ? "Player versus player" : "Monsters"], d.pvp ? null : ["Monsters", monsters.map((m) => `[[${m.name}]]`).join(", ")]],
 		intro: d.pvp ? "The Abyss is a player-versus-player level of the [[Underground]]. There are no monsters: the other players are the targets." : `${d.name} is dungeon ${d.id} of the [[Underground]], meant for players of level ${d.min} to ${d.max}.`,
-		body: d.pvp ? "A player who is killed loses 2% of their wood, iron, bronze and gold. Nothing drops here, because there are no monsters.\n\nSee [[Attributes]] for what makes a player strong." : `## Monsters\n| Monster | Health | Damage | Speed | Reward per kill |\n| --- | --- | --- | --- | --- |\n${monsters.map((m) => `| [[${m.name}]] | ${fmt(m.hp)} | ${m.damage} | ${m.speed} | ${cost({ wood: m.reward.wood, iron: m.reward.iron, bronze: m.reward.bronze, gold: m.reward.gold })}, ${fmt(m.reward.xp)} influence |`).join("\n")}\n\nA dungeon holds 7 to 10 monsters, and every further monster is a bit tougher than the first.\n\n${drops}`,
+		body: d.pvp ? "A player who is killed loses 2% of their wood, iron, bronze and gold. Nothing drops here, because there are no monsters.\n\nSee [[Attributes]] for what makes a player strong." : `## Monsters\n| Monster | Health | Damage | Speed | Reward per kill |\n| --- | --- | --- | --- | --- |\n${monsters.map((m) => `| [[${m.name}]] | ${fmt(m.hp)} | ${m.damage} | ${m.speed} | ${cost({ wood: m.reward.wood, iron: m.reward.iron, bronze: m.reward.bronze, gold: m.reward.gold })}, ${fmt(m.reward.xp)} influence |`).join("\n")}\n\nA dungeon holds 7 to 10 monsters, and every further monster is a bit tougher than the first. After ${R.BOSS_KILLS} kills the boss, [[${R.bossOf(d.id)?.name}]], appears.\n\n${drops}`,
 	});
+	const boss = R.bossOf(d.id);
+	if (boss) {
+		const hp1 = boss.hp;
+		const items = [["Hair", R.HAIR_NAMES], ["Robe", R.ROBE_NAMES], ["Shirt", R.SHIRT_NAMES], ["Armour", R.ARMOR_NAMES], ["Weapon", R.WEAPON_NAMES]].map(([label, names]) => [label, names[R.bossItem(label === "Armour" ? "armor" : label.toLowerCase(), d.id)]]);
+		items.push(["Helmet", R.HELMET_NAMES[R.bossItem("helmet", d.id)]], ["Statue", boss.statueName]);
+		const chance = (label) => (label === "Statue" ? R.BOSS_STATUE_CHANCE : R.BOSS_DROP_CHANCE);
+		wiki.add({
+			title: boss.name, category: "Bosses", image: `img/monster_${fileOf(boss.name)}.png`, thumb: `img/monster_${fileOf(boss.name)}.png`,
+			infobox: [["Dungeon", `[[${d.name}]]`], ["Health", fmt(hp1) + " (more with several players)"], ["Damage", boss.damage + " (a slam that hits everybody close)"], ["Speed", boss.speed], ["Wood", boss.reward.wood], ["Iron", boss.reward.iron], boss.reward.bronze ? ["Bronze", boss.reward.bronze] : null, boss.reward.gold ? ["Gold", boss.reward.gold] : null, ["Influence", fmt(boss.reward.xp)]],
+			intro: `${boss.name} is the boss of [[${d.name}]]. It appears after ${R.BOSS_KILLS} monsters have been slain there.`,
+			body: `## Fighting it
+The boss has ${fmt(hp1)} health when one vampire is in the dungeon, and 60% more for every extra vampire. It slams the ground for ${boss.damage} damage (less with high Defence) after a short warning, and everybody close to it is hit. Fight it together and keep moving.
+
+## Rewards
+Everyone who took at least ${Math.round(R.BOSS_SHARE * 100)}% of its health gets ${cost({ wood: boss.reward.wood, iron: boss.reward.iron, bronze: boss.reward.bronze, gold: boss.reward.gold })} and ${fmt(boss.reward.xp)} [[Influence]], whether or not they landed the last hit. Each of them then rolls separately for every drop below.
+
+| Drop | Item | Chance |
+| --- | --- | --- |
+${items.map(([label, name]) => `| ${label} | [[${name}]] | 1 in ${Math.round(1 / chance(label))} |`).join("\n")}
+
+See [[Bosses]] for how bosses appear.`,
+		});
+	}
 	for (const m of monsters) {
 		wiki.add({
 			title: m.name, category: "Monsters", image: `img/monster_${fileOf(m.name)}.png`, thumb: `img/monster_${fileOf(m.name)}.png`,
@@ -81,6 +104,21 @@ const lootPages = [
 for (const [cat, folder, names, kind, tier, slot, chance] of lootPages) {
 	names.forEach((name, i) => {
 		if (!i) return;
+		const bossFrom = { Hair: 5, Robes: 5, Shirts: 4, Armour: 4, Weapons: 6 }[cat];
+		if (i > bossFrom) {
+			const d = R.DUNGEONS[i - bossFrom - 1], boss = R.bossOf(d.id);
+			wiki.add({
+				title: name, category: cat, image: `img/${folder}_${fileOf(name)}.png`, thumb: `img/${folder}_${fileOf(name)}.png`,
+				infobox: [["Kind", `[[${cat}]]`], ["Slot", slot], ["Dropped by", `[[${boss.name}]]`], ["Chance", "1 in " + Math.round(1 / R.BOSS_DROP_CHANCE) + " per boss kill"]],
+				intro: `${name} is ${/^[aeiou]/i.test(name) ? "an" : "a"} ${kind.toLowerCase()} that only the boss of [[${d.name}]] drops.`,
+				body: `## How to get it
+Kill [[${boss.name}]] and take at least ${Math.round(R.BOSS_SHARE * 100)}% of its health. Every such vampire rolls a 1 in ${Math.round(1 / R.BOSS_DROP_CHANCE)} chance for this item. Items are yours for good.
+
+## Wearing it
+Open *My character* and pick it in the ${slot.toLowerCase()} row. It also shows on your [[Player pages|player page]].`,
+			});
+			return;
+		}
 		const first = tier(i), fixed = cat === "Hair" || cat === "Robes";
 		const dungeon = R.DUNGEONS[first - 1];
 		wiki.add({
@@ -92,7 +130,22 @@ for (const [cat, folder, names, kind, tier, slot, chance] of lootPages) {
 	});
 }
 for (let i = 1; i < R.HELMET_NAMES.length; i++) {
-	const name = R.HELMET_NAMES[i], d = R.DUNGEONS[i - 1];
+	const name = R.HELMET_NAMES[i];
+	if (i > 5) {
+		const d = R.DUNGEONS[i - 6], boss = R.bossOf(d.id);
+		wiki.add({
+			title: name, category: "Helmets", image: `img/helmets_${fileOf(name)}.png`, thumb: `img/helmets_${fileOf(name)}.png`,
+			infobox: [["Kind", "[[Helmets]]"], ["Dropped by", `[[${boss.name}]]`], ["Chance", "1 in " + Math.round(1 / R.BOSS_DROP_CHANCE) + " per boss kill"]],
+			intro: `${name} is a helmet that only the boss of [[${d.name}]] drops.`,
+			body: `## How to get it
+Kill [[${boss.name}]] and take at least ${Math.round(R.BOSS_SHARE * 100)}% of its health. Every such vampire rolls a 1 in ${Math.round(1 / R.BOSS_DROP_CHANCE)} chance for this helmet.
+
+## Wearing it
+Pick it in the helmet row of *My character*. Helmets show on your [[Player pages|player page]] portrait and in the [[Underground]].`,
+		});
+		continue;
+	}
+	const d = R.DUNGEONS[i - 1];
 	wiki.add({
 		title: name, category: "Helmets", image: `img/helmets_${fileOf(name)}.png`, thumb: `img/helmets_${fileOf(name)}.png`,
 		infobox: [["Kind", "[[Helmets]]"], ["Drops in", `[[${d.name}]]`], ["Chance", "1 in " + Math.round(1 / R.HELMET_CHANCE) + " per kill"]],
@@ -104,6 +157,21 @@ for (let i = 1; i < R.HELMET_NAMES.length; i++) {
 // ---------- furniture and backgrounds ----------
 const kindTitle = { chair: "Chairs", table: "Tables", fireplace: "Fireplaces", sofa: "Sofas", rare: "Rare furniture" };
 for (const t of FURNITURE_TYPES) {
+	const bossIndex = R.BOSS_STATUES.indexOf(t.id);
+	if (bossIndex >= 0) {
+		const boss = R.bossOf(bossIndex + 1);
+		wiki.add({
+			title: t.name, category: kindTitle[t.kind], image: `img/${t.id}.png`, thumb: `img/${t.id}.png`,
+			infobox: [["Kind", `[[${kindTitle[t.kind]}]]`], ["Dropped by", `[[${boss.name}]]`], ["Chance", "1 in " + Math.round(1 / R.BOSS_STATUE_CHANCE) + " per boss kill"], ["For sale", "Never"]],
+			intro: `${t.name} is a statue for your [[Mansion]] that only [[${boss.name}]] drops.`,
+			body: `## Getting it
+Kill [[${boss.name}]] and take at least ${Math.round(R.BOSS_SHARE * 100)}% of its health. Every such vampire rolls a 1 in ${Math.round(1 / R.BOSS_STATUE_CHANCE)} chance. No trader sells it, but players can trade it.
+
+## Using it
+Inside your [[Mansion]], right-click yourself to open your inventory and drop it. A mansion holds up to 80 pieces. Right-click a placed piece to pick it up again.`,
+		});
+		continue;
+	}
 	wiki.add({
 		title: t.name, category: kindTitle[t.kind], image: `img/${t.id}.png`, thumb: `img/${t.id}.png`,
 		infobox: [["Kind", `[[${kindTitle[t.kind]}]]`], t.price ? ["Trader price", fmt(t.price) + " gold"] : null, ["Found", t.kind === "rare" ? "From the [[Travelling trader]]" : "Dropped by destroyed enemy outposts"]],

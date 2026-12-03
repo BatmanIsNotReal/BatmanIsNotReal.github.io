@@ -123,6 +123,8 @@ const RARE = [
 	["rare13", "Upright coffin", 8200], ["rare14", "Crystal ball", 7800], ["rare15", "Gilded mirror", 5000],
 ];
 for (const [id, name, price] of RARE) FURNITURE_TYPES.push({ id, kind: "rare", name, price });
+// Boss statues: no price, so no trader sells them. Only the dungeon bosses drop them (or players trade them).
+for (const [id, name] of [["rare16", "Statue of Gnarlfang"], ["rare17", "Statue of Marrowgrin"], ["rare18", "Statue of Countess Sanguine"], ["rare19", "Statue of Infernath"], ["rare20", "Statue of Nyxoth"]]) FURNITURE_TYPES.push({ id, kind: "rare", name });
 export const COMMON_FURNITURE = FURNITURE_TYPES.filter((t) => t.kind !== "rare");
 
 // Backgrounds for a mansion (walls and floor). The owner picks one in the inventory menu; "default" is the plain hall.

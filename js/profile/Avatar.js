@@ -393,6 +393,21 @@ export const BASE_COUNT = { hairStyle: HAIR.length, cloak: CLOAKS.length, weapon
 HAIR.push(...LOOT_HAIR);
 CLOAKS.push(...LOOT_ROBES);
 
+// ---------- Boss drops (only the bosses drop these; numbered after the monster drops) ----------
+// Hair: the shape of a found style with fixed colours, and a crest on top
+const bossHair = (name, base, colors, crest) => {
+	const part = LOOT_HAIR[base].part;
+	return { name, colors, part: { y: Math.max(0, part.y - 1), rows: [crest, ...(part.y > 0 ? part.rows : part.rows.slice(1))] } };
+};
+const BOSS_HAIR = [
+	bossHair("Rat King's mane", 0, { H: "#7a5f48", h: "#3e3026" }, "....H.H..H.H...."),
+	bossHair("Bone-white mane", 2, { H: "#efe9d2", h: "#a89f84" }, "....H..HH..H...."),
+	bossHair("Countess's curls", 1, { H: "#c01838", h: "#6e0c20" }, "......HHHH......"),
+	bossHair("Cinder mane", 3, { H: "#ff8a2a", h: "#b02a10" }, "....H.HHHH.H...."),
+	bossHair("Voidlocks", 4, { H: "#6a3aa8", h: "#1a0c38" }, "...H..HHHH..H..."),
+];
+HAIR.push(...BOSS_HAIR);
+
 // ---------- Shirts, armour and weapons (found in the underground) ----------
 const SHIRT_BASE = [
 	"...CCCCssCCCC...",
@@ -448,6 +463,40 @@ const ARMORS = [
 ];
 CLOAKS.push(...SHIRTS, ...ARMORS);
 
+// Boss robes, shirts and armour. They come after the monster drops in the clothes list.
+const BOSS_COLORS = [
+	{ C: "#6a4a2c", c: "#3a2a18", P: "#a88a5a", G: "#e8c070" },
+	{ C: "#d8d2bc", c: "#8a846c", P: "#ffffff", G: "#e8c070" },
+	{ C: "#a01830", c: "#5a0c1a", P: "#e8c8c8", G: "#e8c070" },
+	{ C: "#3a2420", c: "#1a100e", P: "#e0561a", G: "#ff9a3a" },
+	{ C: "#2a1a4a", c: "#120a28", P: "#9a5ae0", G: "#c8a8ff" },
+];
+const BOSS_ROBES = ["Rat King's mantle", "Marrow-priest robe", "Sanguine ballgown", "Magma-forged mantle", "Hollow King's shroud"].map((name, i) => {
+	const base = LOOT_ROBES[i].part;
+	const rows = base.rows.map((row, r) => (r === 3 ? setAt(row, 7, "GG") : r === 0 ? row.replace(/C/g, "G") : row));
+	return { name, colors: BOSS_COLORS[i], part: { y: base.y, rows } };
+});
+const bossShirtRows = [
+	(row, i) => (i >= 4 && i <= 6 ? setAt(row, 5, "PP") : row),
+	(row, i) => (i >= 2 && i <= 7 ? setAt(row, 6, "PCCP") : row),
+	(row, i) => (i < 2 ? row.replace(/C/g, "P") : i === 8 ? row.replace(/C/g, "G") : row),
+	(row, i) => (i >= 8 ? row.replace(/C/g, i % 2 ? "P" : "G") : row),
+	(row, i) => (i >= 1 ? setAt(row, 7, "PP") : row),
+];
+const BOSS_SHIRTS = ["Gnawed jerkin", "Ribcage vest", "Bloodsilk blouse", "Scorched tunic", "Void-woven shirt"].map((name, i) => ({
+	name, colors: BOSS_COLORS[i], part: { y: 11, rows: SHIRT_BASE.map(bossShirtRows[i]) },
+}));
+const BOSS_ARMORS = [
+	["Scrap-plate armour", "#7a6a58", "#3a2e22", "#c0a070", 3],
+	["Bonewarden plate", "#efe9d2", "#9a927a", "#ffffff", 4],
+	["Crimson duelist plate", "#a01830", "#4a0814", "#ff9aa8", 5],
+	["Infernal plate", "#3a2420", "#1a100e", "#ff7a2a", 4],
+	["Hollow plate", "#2a1c4a", "#120a28", "#b08aff", 3],
+].map(([name, A, a, L, row]) => ({
+	name, colors: { A, a, L }, part: { y: 11, rows: ARMOR_TEMPLATE.map((r, i) => (i === row ? setAt(r, 6, "LLLL") : i === 0 ? setAt(r, 3, "LAAAAAAAAL") : r)) },
+}));
+CLOAKS.push(...BOSS_ROBES, ...BOSS_SHIRTS, ...BOSS_ARMORS);
+
 // Weapons are held at the right side. Letters: w n wood  B b blade  Q q crystal  R r blood orb  G gold  F f flame
 const right = (text) => text.padStart(16, ".");
 const staff = (head, colors) => {
@@ -469,6 +518,15 @@ const WEAPONS = [
 	{ name: "Blood staff", part: staff(["R.", "RRR", "RrR", "R."], { ...WOOD, R: "#d02a3a", r: "#5c0f1a" }) },
 	{ name: "Flame sword", part: sword("BBb", "F.", "GGGGG", { ...WOOD, B: "#ffb43c", b: "#d4541c", F: "#ff6a1c" }) },
 ];
+
+// Boss weapons
+WEAPONS.push(
+	{ name: "Gnarlfang's cleaver", part: sword("BBb", "B.", "GGGGG", { ...WOOD, B: "#b0a07a", b: "#5a4a30" }) },
+	{ name: "Marrowgrin's bone staff", part: staff(["O.O.", "OOO.", "OKO", "O"], { ...WOOD, O: "#efe9d2", K: "#3a3426" }) },
+	{ name: "Blood-rose rapier", part: sword("Bb", "R.", "GGGGG", { ...WOOD, B: "#ff6a7a", b: "#a01830", R: "#ff2a4a" }) },
+	{ name: "Infernath's molten blade", part: sword("BBBb", "F.", "GGGGGG", { ...WOOD, B: "#ffd04a", b: "#e0561a", F: "#fff0a0" }) },
+	{ name: "Nyxoth's void staff", part: staff(["V.V.", "VvV.", "VVV", "V."], { ...WOOD, V: "#b08aff", v: "#2a1a4a" }) },
+);
 
 // Which choice numbers a player may use: the ones everybody has plus the found ones (owned = dungeon numbers)
 export function allowedChoices(key, owned = {}) {
@@ -598,6 +656,49 @@ export const HELMETS = [
 		"...Dm......mD...",
 	] } },
 ];
+
+// Boss helmets
+HELMETS.push(
+	{ name: "Rat King's Crown", part: { y: 0, rows: [
+		"...MM......MM...",
+		"...MMG.GG.GMM...",
+		"....GGGGGGGG....",
+		"....GRGGGGRG....",
+		"....GGGGGGGG....",
+	] } },
+	{ name: "Warden's Skull Helm", part: { y: 1, rows: [
+		"....OOOOOOOO....",
+		"...OOOOOOOOOO...",
+		"...OKKOOOOKKO...",
+		"...OOOOOKKOOO...",
+		"...Om......mO...",
+		"...O........O...",
+	] } },
+	{ name: "Sanguine Tiara", part: { y: 1, rows: [
+		"......R..R......",
+		".....RRRRRR.....",
+		"....RRGRRGRR....",
+		"....GGGGGGGG....",
+		"....rrrrrrrr....",
+	] } },
+	{ name: "Crown of Cinders", part: { y: 0, rows: [
+		"...F..F..F..F...",
+		"...FF.FF.FF.FF..",
+		"...fFFFFFFFFf...",
+		"...fmmmmmmmmf...",
+		"....mFMMMMFm....",
+		"....mm....mm....",
+	] } },
+	{ name: "Hollow Crown", part: { y: 0, rows: [
+		"..V..V.VV.V..V..",
+		"..VV.VVVVVV.VV..",
+		"...DVVVVVVVVD...",
+		"...DDDDDDDDDD...",
+		"...DmVDDDDVmD...",
+		"...Dm......mD...",
+		"...D........D...",
+	] } },
+);
 export const HELMET_COUNT = HELMETS.length - 1;
 
 function paint(context, part, colors) {
@@ -625,7 +726,7 @@ export function drawAvatar(canvas, value, helmet = 0) {
 	paint(context, BASE_HEAD, colors);
 	paint(context, EYES[avatar.eyes].part, colors);
 	paint(context, MOUTHS[avatar.mouth].part, colors);
-	paint(context, HAIR[avatar.hairStyle].part, extra);
+	paint(context, HAIR[avatar.hairStyle].part, { ...extra, ...(HAIR[avatar.hairStyle].colors || {}) });
 	paint(context, ACCESSORIES[avatar.accessory].part, colors);
 	const weapon = WEAPONS[avatar.weapon];
 	if (weapon.part) paint(context, weapon.part, { ...colors, ...weapon.part.colors });

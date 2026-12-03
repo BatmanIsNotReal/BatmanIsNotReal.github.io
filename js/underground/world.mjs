@@ -2,7 +2,7 @@
 // server runs it for everyone and the browser can run it alone for testing (?solo).
 import {
 	ARENA, PLAYER_RADIUS, PLAYER_SPEED, CLAW, FIRE, RESPAWN_SECONDS, SHIELD_SECONDS, HELMET_CHANCE, LOOT_CHANCE, lootItem,
-	dungeonById, monstersOf, maxHealth, damageTaken, clawDamage, fireDamage,
+	dungeonById, monstersOf, bossOf, BOSS_KILLS, BOSS_SHARE, BOSS_DROP_CHANCE, BOSS_STATUE_CHANCE, bossItem, maxHealth, damageTaken, clawDamage, fireDamage,
 } from "../rules.mjs";
 
 export const TICK_RATE = 20;
@@ -104,7 +104,7 @@ export function obstaclesFor(dungeonId) {
 }
 
 export class World {
-	// hooks: { onKill(playerId, monster, reward), onHelmet(playerId, dungeonId), onLoot(playerId, dungeonId, kind, itemNumber) (kind: hair, robe, shirt, armor or weapon), onDeath(playerId, byName, killerId or null), onPlayerKill(killerId, victimId) }
+	// hooks: { onKill(playerId, monster, reward), onHelmet(playerId, dungeonId), onLoot(playerId, dungeonId, kind, itemNumber) (kind: hair, robe, shirt, armor or weapon), onDeath(playerId, byName, killerId or null), onPlayerKill(killerId, victimId), onStatue(playerId, dungeonId), onBossSpawn(boss), onBossKill(boss, playerIds) }
 	constructor(dungeonId, hooks = {}, options = {}) {
 		this.dungeon = dungeonById(dungeonId);
 		if (!this.dungeon) throw new Error("unknown dungeon " + dungeonId);
@@ -122,6 +122,8 @@ export class World {
 		this.time = 0;
 		this.tick = 0; // counts the steps, so the browser knows when each picture was made
 		this.spawnTimer = 0;
+		this.bossKills = 0; // monsters slain since the last boss appeared
+		this.boss = null;   // the boss that is alive right now
 	}
 
 	get pvp() { return !!this.dungeon.pvp; }
@@ -279,6 +281,7 @@ export class World {
 
 	hitMonster(m, damage, by, magic = false) {
 		const amount = Math.round(damage);
+		if (m.boss && by) m.dealt.set(by.id, (m.dealt.get(by.id) || 0) + Math.min(amount, Math.max(0, m.hp)));
 		m.hp -= amount;
 		m.hurt = 0.15;
 		if (by) m.target = by.id;
@@ -286,13 +289,67 @@ export class World {
 		if (m.hp > 0) return;
 		m.dead = true;
 		this.fx.push({ k: "boom", x: m.x, y: m.y, c: m.color });
+		if (m.boss) return this.bossDied(m, by);
 		if (!by) return;
 		by.kills++;
+		this.countKill();
 		this.hooks.onKill?.(by.id, m, m.reward);
 		if (this.rng() < this.helmetChance) this.hooks.onHelmet?.(by.id, this.dungeon.id);
 		for (const kind of ["hair", "robe", "shirt", "armor", "weapon"]) {
 			if (this.rng() < this.lootChance) this.hooks.onLoot?.(by.id, this.dungeon.id, kind, lootItem(kind, this.dungeon.id, this.rng));
 		}
+	}
+
+	// ---- bosses ----
+	countKill() {
+		if (this.pvp || this.boss) return;
+		this.bossKills++;
+		if (this.bossKills >= BOSS_KILLS) this.spawnBoss();
+	}
+
+	spawnBoss() {
+		const def = bossOf(this.dungeon.id);
+		if (!def || this.boss) return;
+		this.bossKills = 0;
+		const alive = [...this.players.values()].filter((p) => !p.dead);
+		let x = ARENA.width / 2, y = ARENA.height / 2;
+		for (let tries = 0; tries < 40; tries++) {
+			const tx = 150 + this.rng() * (ARENA.width - 300), ty = 150 + this.rng() * (ARENA.height - 300);
+			if (this.blocked(tx, ty, def.radius)) continue;
+			x = tx; y = ty;
+			if (!alive.some((p) => dist(p.x, p.y, tx, ty) < 500)) break;
+		}
+		// more vampires in the room, more health (a fight for one should still be possible)
+		const hp = Math.round(def.hp * (1 + 0.6 * Math.max(0, this.players.size - 1)));
+		const boss = {
+			id: this.nextId++, type: this.kinds.length, name: def.name, color: def.color, x, y,
+			hp, maxHp: hp, damage: def.damage, speed: def.speed, radius: def.radius,
+			reward: def.reward, state: 0, timer: 0, cooldown: 0, target: null, hurt: 0,
+			wander: 0, wanderT: 0, face: 1, boss: true, dealt: new Map(),
+		};
+		this.monsters.push(boss);
+		this.boss = boss;
+		this.fx.push({ k: "boom", x, y, c: def.color });
+		this.hooks.onBossSpawn?.(boss);
+	}
+
+	bossDied(boss, by) {
+		this.boss = null;
+		this.bossKills = 0;
+		const need = boss.maxHp * BOSS_SHARE;
+		const winners = [...boss.dealt].filter(([id, amount]) => amount >= need && this.players.has(id)).map(([id]) => id);
+		const d = this.dungeon.id;
+		for (const id of winners) {
+			const p = this.players.get(id);
+			if (p) p.kills++;
+			this.hooks.onKill?.(id, boss, boss.reward);
+			for (const kind of ["hair", "robe", "shirt", "armor", "weapon"]) {
+				if (this.rng() < BOSS_DROP_CHANCE) this.hooks.onLoot?.(id, d, kind, bossItem(kind, d));
+			}
+			if (this.rng() < BOSS_DROP_CHANCE) this.hooks.onHelmet?.(id, bossItem("helmet", d));
+			if (this.rng() < BOSS_STATUE_CHANCE) this.hooks.onStatue?.(id, d);
+		}
+		this.hooks.onBossKill?.(boss, winners);
 	}
 
 	hitPlayer(p, rawDamage, by, magic = false) {
@@ -358,7 +415,12 @@ export class World {
 			if (m.timer <= 0) {
 				m.state = 2;
 				m.timer = 0.35;
-				if (target && !target.dead && dist(target.x, target.y, m.x, m.y) <= m.radius + PLAYER_RADIUS + 18) {
+				if (m.boss) { // a slam: hurts everybody close
+					this.fx.push({ k: "boom", x: m.x, y: m.y, c: m.color });
+					for (const p of this.players.values()) {
+						if (!p.dead && dist(p.x, p.y, m.x, m.y) <= m.radius + PLAYER_RADIUS + 70) this.hitPlayer(p, m.damage, { name: m.name });
+					}
+				} else if (target && !target.dead && dist(target.x, target.y, m.x, m.y) <= m.radius + PLAYER_RADIUS + 18) {
 					this.fx.push({ k: "bite", x: m.x, y: m.y, tx: target.x, ty: target.y });
 					this.hitPlayer(target, m.damage, { name: m.name });
 				}
@@ -374,9 +436,9 @@ export class World {
 			const dx = target.x - m.x, dy = target.y - m.y;
 			const d = Math.hypot(dx, dy) || 1;
 			if (dx !== 0) m.face = dx < 0 ? -1 : 1;
-			const reach = m.radius + PLAYER_RADIUS + 8;
+			const reach = m.radius + PLAYER_RADIUS + (m.boss ? 40 : 8);
 			if (d <= reach) {
-				if (m.cooldown <= 0) { m.state = 1; m.timer = 0.45; }
+				if (m.cooldown <= 0) { m.state = 1; m.timer = m.boss ? 0.75 : 0.45; }
 			} else {
 				this.move(m, (dx / d) * m.speed * dt, (dy / d) * m.speed * dt, m.radius);
 			}
@@ -405,6 +467,7 @@ export class World {
 			n: this.tick,
 			p: [...this.players.values()].map((p) => [p.id, r(p.x), r(p.y), r(p.hp), p.maxHp, p.face, Math.round(p.aim * 100) / 100, (p.dead ? 1 : 0) | (p.shield > 0 ? 2 : 0), p.kills, p.seq]),
 			m: this.monsters.map((m) => [m.id, m.type, r(m.x), r(m.y), r(m.hp), m.maxHp, m.state, m.face, m.hurt > 0 ? 1 : 0]),
+			bk: this.boss ? -1 : this.bossKills,
 			b: this.shots.map((s) => [s.id, r(s.x), r(s.y)]),
 			f: this.fx,
 		};

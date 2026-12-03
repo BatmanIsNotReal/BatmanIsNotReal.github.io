@@ -70,10 +70,10 @@ const HP = [24, 70, 160, 320, 600];
 const DMG = [5, 13, 24, 38, 56];
 const REWARD = [
 	{ wood: 12, iron: 3, bronze: 0, gold: 0, xp: 10 },
-	{ wood: 30, iron: 10, bronze: 3, gold: 0, xp: 60 },
-	{ wood: 70, iron: 30, bronze: 10, gold: 2, xp: 300 },
+	{ wood: 30, iron: 10, bronze: 3, gold: 0, xp: 250 },
+	{ wood: 70, iron: 30, bronze: 10, gold: 2, xp: 600 },
 	{ wood: 150, iron: 80, bronze: 30, gold: 8, xp: 1200 },
-	{ wood: 300, iron: 180, bronze: 70, gold: 25, xp: 5000 },
+	{ wood: 300, iron: 180, bronze: 70, gold: 25, xp: 2200 },
 ];
 
 const MONSTER_TYPES = [
@@ -94,11 +94,12 @@ export const DUNGEONS = [
 ];
 
 export const LOOT_CHANCE = 1 / 600;      // per monster kill, for hair and for a robe (each rolled on its own)
-export const HAIR_NAMES = ["", "Tangled mop", "Ponytail", "Warrior braids", "Flame crest", "Shadow mane"];
-export const ROBE_NAMES = ["", "Rat-pelt cloak", "Bone-plate robe", "Crimson vestments", "Ember mantle", "Black Throne regalia"];
-export const SHIRT_NAMES = ["", "Plain shirt", "Striped shirt", "Laced shirt", "Squire's vest"];
-export const ARMOR_NAMES = ["", "Bronze armour", "Blue armour", "Green armour", "Red armour"];
-export const WEAPON_NAMES = ["", "Oak staff", "Iron sword", "Crystal staff", "Silver sword", "Blood staff", "Flame sword"];
+// Items 1-5 (weapons 1-6) drop from the monsters; the items after them only drop from the bosses
+export const HAIR_NAMES = ["", "Tangled mop", "Ponytail", "Warrior braids", "Flame crest", "Shadow mane", "Rat King's mane", "Bone-white mane", "Countess's curls", "Cinder mane", "Voidlocks"];
+export const ROBE_NAMES = ["", "Rat-pelt cloak", "Bone-plate robe", "Crimson vestments", "Ember mantle", "Black Throne regalia", "Rat King's mantle", "Marrow-priest robe", "Sanguine ballgown", "Magma-forged mantle", "Hollow King's shroud"];
+export const SHIRT_NAMES = ["", "Plain shirt", "Striped shirt", "Laced shirt", "Squire's vest", "Gnawed jerkin", "Ribcage vest", "Bloodsilk blouse", "Scorched tunic", "Void-woven shirt"];
+export const ARMOR_NAMES = ["", "Bronze armour", "Blue armour", "Green armour", "Red armour", "Scrap-plate armour", "Bonewarden plate", "Crimson duelist plate", "Infernal plate", "Hollow plate"];
+export const WEAPON_NAMES = ["", "Oak staff", "Iron sword", "Crystal staff", "Silver sword", "Blood staff", "Flame sword", "Gnarlfang's cleaver", "Marrowgrin's bone staff", "Blood-rose rapier", "Infernath's molten blade", "Nyxoth's void staff"];
 export const LOOT_NAMES = { hair: HAIR_NAMES, robe: ROBE_NAMES, shirt: SHIRT_NAMES, armor: ARMOR_NAMES, weapon: WEAPON_NAMES };
 // What each kind of loot is called in the player file (list of owned item numbers)
 export const LOOT_LISTS = { hair: "hairs", robe: "robes", shirt: "shirts", armor: "armors", weapon: "weapons" };
@@ -107,17 +108,19 @@ export const LOOT_LISTS = { hair: "hairs", robe: "robes", shirt: "shirts", armor
 export const LOOT_TIERS = { shirt: [0, 1, 1, 2, 3], armor: [0, 1, 3, 2, 4], weapon: [0, 1, 1, 2, 3, 4, 5] };
 // Where the found items sit in the avatar's choice numbers: choice = start + item - 1 (weapon: choice = item).
 export const PART_BASE = { hairStyle: 7, cloak: 6, weapon: 1 };
+// first = the item number of the group's first choice (the boss items continue the numbering)
 export const PART_GROUPS = {
-	hairStyle: [{ kind: "hair", start: 7, count: 5 }],
-	cloak: [{ kind: "robe", start: 6, count: 5 }, { kind: "shirt", start: 11, count: 4 }, { kind: "armor", start: 15, count: 4 }],
-	weapon: [{ kind: "weapon", start: 1, count: 6 }],
+	hairStyle: [{ kind: "hair", start: 7, count: 5 }, { kind: "hair", start: 12, count: 5, first: 6 }],
+	cloak: [{ kind: "robe", start: 6, count: 5 }, { kind: "shirt", start: 11, count: 4 }, { kind: "armor", start: 15, count: 4 },
+		{ kind: "robe", start: 19, count: 5, first: 6 }, { kind: "shirt", start: 24, count: 5, first: 5 }, { kind: "armor", start: 29, count: 5, first: 5 }],
+	weapon: [{ kind: "weapon", start: 1, count: 6 }, { kind: "weapon", start: 7, count: 5, first: 7 }],
 };
 // owned = { hair: [item numbers], robe: [...], shirt: [...], armor: [...], weapon: [...] }
 export function choiceAllowed(key, index, owned = {}) {
 	if (!(key in PART_BASE)) return true;
 	if (index < PART_BASE[key]) return true;
 	for (const group of PART_GROUPS[key]) {
-		if (index >= group.start && index < group.start + group.count) return (owned[group.kind] || []).includes(index - group.start + 1);
+		if (index >= group.start && index < group.start + group.count) return (owned[group.kind] || []).includes(index - group.start + (group.first || 1));
 	}
 	return false;
 }
@@ -128,7 +131,42 @@ export function lootItem(kind, dungeon, random) {
 	for (let item = 1; item < tiers.length; item++) if (tiers[item] <= dungeon) items.push(item);
 	return items[Math.floor(random() * items.length)];
 }
-export const HELMET_NAMES = ["", "Gnawed Rat Skull", "Bone Crown", "Crimson Cowl", "Molten Horns", "Helm of the Black Throne"];
+export const HELMET_NAMES = ["", "Gnawed Rat Skull", "Bone Crown", "Crimson Cowl", "Molten Horns", "Helm of the Black Throne",
+	"Rat King's Crown", "Warden's Skull Helm", "Sanguine Tiara", "Crown of Cinders", "Hollow Crown"];
+
+// ---------- Bosses ----------
+// Every BOSS_KILLS monsters slain in a dungeon (1-5) call out that dungeon's boss. Everybody who took at least
+// BOSS_SHARE of its health when it dies gets the reward and a roll for each of the boss drops.
+export const BOSS_KILLS = 200;
+export const BOSS_SHARE = 0.1;
+export const BOSS_DROP_CHANCE = 0.05;   // each of hair, robe, shirt, armour, weapon and helmet, rolled on its own
+export const BOSS_STATUE_CHANCE = 0.02;
+export const BOSS_STATUES = ["rare16", "rare17", "rare18", "rare19", "rare20"];
+export const STATUE_NAMES = ["Statue of Gnarlfang", "Statue of Marrowgrin", "Statue of Countess Sanguine", "Statue of Infernath", "Statue of Nyxoth"];
+const BOSS_LIST = [
+	{ name: "Gnarlfang, the Rat King", kind: "quadruped", color: "#7a5f48", speed: 95, radius: 40, hpMul: 28, dmgMul: 1.3, rewardMul: 9 },
+	{ name: "Marrowgrin, the Bone Warden", kind: "humanoid", color: "#efe9d2", speed: 85, radius: 44, hpMul: 28, dmgMul: 1.3, rewardMul: 9 },
+	{ name: "Countess Sanguine", kind: "ghost", color: "#c01838", speed: 100, radius: 42, hpMul: 28, dmgMul: 1.3, rewardMul: 9 },
+	{ name: "Infernath, the Cinder Tyrant", kind: "brute", color: "#e0561a", speed: 85, radius: 48, hpMul: 28, dmgMul: 1.3, rewardMul: 9 },
+	{ name: "Nyxoth, the Hollow King", kind: "ghost", color: "#3a2a6a", speed: 95, radius: 50, hpMul: 28, dmgMul: 1.3, rewardMul: 9 },
+];
+// The item numbers a dungeon's boss drops (the first five dungeons' items are numbered from the monster drops on)
+export function bossItem(kind, dungeonId) {
+	if (kind === "weapon") return 6 + dungeonId;
+	if (kind === "shirt" || kind === "armor") return 4 + dungeonId;
+	return 5 + dungeonId; // hair, robe, helmet
+}
+export function bossOf(dungeonId) {
+	const i = dungeonId - 1;
+	if (i < 0 || i > 4) return null;
+	const b = BOSS_LIST[i];
+	return {
+		name: b.name, kind: b.kind, color: b.color, speed: b.speed, radius: b.radius,
+		hp: Math.round(HP[i] * b.hpMul), damage: Math.round(DMG[i] * b.dmgMul),
+		reward: Object.fromEntries(Object.entries(REWARD[i]).map(([k, v]) => [k, Math.round(v * b.rewardMul)])),
+		statue: BOSS_STATUES[i], statueName: STATUE_NAMES[i],
+	};
+}
 
 export const dungeonById = (id) => DUNGEONS.find((d) => d.id === id) || null;
 export const canEnter = (dungeon, level) => !!dungeon && level >= dungeon.min;

@@ -2,7 +2,7 @@
 // The fight itself is calculated by the server (server.js runs js/underground/world.mjs for everybody);
 // this file connects to it, sends what the player does and draws what comes back.
 // With ?solo in the address the same World runs in the browser instead, for trying things out alone.
-import { ARENA, PLAYER_RADIUS, CLAW, dungeonById, monstersOf } from "../rules.mjs";
+import { ARENA, PLAYER_RADIUS, CLAW, BOSS_KILLS, dungeonById, monstersOf, bossOf } from "../rules.mjs";
 import { World, TICK_RATE, obstaclesFor, walk } from "./world.mjs";
 import { drawAvatar, defaultAvatar, normalizeAvatar } from "../profile/Avatar.js";
 import { monsterSprite } from "./sprites.js";
@@ -52,6 +52,8 @@ class LocalConnection {
 			onKill: (id, monster, reward) => say({ t: "reward", ...reward, name: monster.name }),
 			onLoot: (id, d, kind, item) => say({ t: "loot", kind, dungeon: d, item, name: "", isNew: true, owned: [item] }),
 			onHelmet: (id, d) => say({ t: "helmet", dungeon: d, name: "helmet", isNew: true, owned: [d] }),
+			onBossSpawn: (boss) => say({ t: "boss", name: boss.name, state: "spawn" }),
+			onBossKill: (boss, winners) => say({ t: "boss", name: boss.name, state: "dead", winners: [] }),
 			onDeath: (id, by) => say({ t: "died", by }),
 		}, { helmetChance: info.helmetChance, lootChance: info.lootChance });
 		this.world.addPlayer(pid, { name: info.name, level: info.level, stats: info.attributes });
@@ -236,7 +238,8 @@ export default class Underground {
 		this.lastDraw = 0;
 		this.buildBackground();
 		const dungeon = dungeonById(dungeonId);
-		this.kinds = monstersOf(dungeonId);
+		this.kinds = [...monstersOf(dungeonId), ...(bossOf(dungeonId) ? [{ ...bossOf(dungeonId), boss: true }] : [])];
+		this.bossKills = 0;
 		this.ui.title.textContent = dungeon.name;
 		this.ui.count.textContent = "";
 		this.ui.feed.innerHTML = "";
@@ -312,7 +315,7 @@ export default class Underground {
 	receive(m) {
 		if (!this.active || !m) return;
 		if (m.t === "hello") { this.me = m.you; this.pvp = !!m.pvp; this.say(""); }
-		else if (m.t === "roster") { this.roster = m.players || {}; this.ui.count.textContent = Object.keys(this.roster).length + " here"; }
+		else if (m.t === "roster") { this.roster = m.players || {}; this.showCount(); }
 		else if (m.t === "s") { this.net.snaps++; this.snapshot(m); }
 		else if (m.t === "pong") this.showPing(performance.now() - m.c);
 		else if (m.t === "reward") {
@@ -321,6 +324,12 @@ export default class Underground {
 		} else if (m.t === "loot") {
 			const text = this.options.onLoot?.(m);
 			this.addFeed(text || `You found something new!`, true);
+		} else if (m.t === "boss") {
+			if (m.state === "spawn") this.addFeed(`${m.name} has awoken! Fight it together.`, true, true);
+			else this.addFeed(`${m.name} has fallen!${m.winners && m.winners.length ? " Slayers: " + m.winners.join(", ") + "." : ""}`, true);
+		} else if (m.t === "statue") {
+			const text = this.options.onStatue?.(m);
+			this.addFeed(text || `You won the ${m.name || "boss statue"}!`, true);
 		} else if (m.t === "helmet") {
 			const text = this.options.onHelmet?.(m);
 			this.addFeed(text || `You found a helmet!`, true);
@@ -379,7 +388,15 @@ export default class Underground {
 		this.net = { shown: now, snaps: 0, wait: 0, drawSum: 0, drawMax: 0, frames: 0, last: n.last };
 	}
 
+	showCount() {
+		const here = Object.keys(this.roster || {}).length + " here";
+		let boss = "";
+		if (!this.pvp && this.kinds.some((k) => k.boss)) boss = this.bossKills < 0 ? " \u00b7 BOSS ALIVE" : ` \u00b7 boss in ${Math.max(0, BOSS_KILLS - (this.bossKills || 0))}`;
+		if (this.ui.count.textContent !== here + boss) this.ui.count.textContent = here + boss;
+	}
+
 	snapshot(m) {
+		if (Number.isInteger(m.bk) && m.bk !== this.bossKills) { this.bossKills = m.bk; this.showCount(); }
 		const now = this.snapshotTime(m);
 		const players = new Map(m.p.map((a) => [a[0], { id: a[0], x: a[1], y: a[2], hp: a[3], maxHp: a[4], face: a[5], aim: a[6], dead: !!(a[7] & 1), shield: !!(a[7] & 2), kills: a[8], seq: a[9] }]));
 		const monsters = new Map(m.m.map((a) => [a[0], { id: a[0], type: a[1], x: a[2], y: a[3], hp: a[4], maxHp: a[5], state: a[6], face: a[7], hurt: a[8] }]));
@@ -754,6 +771,11 @@ export default class Underground {
 		const S = Math.max(2, Math.round((kind.radius * 3.2) / sprite.height));
 		const w = sprite.width * S, h = sprite.height * S;
 		ctx.save();
+		if (kind.boss) {
+			const g = ctx.createRadialGradient(m.x, m.y, kind.radius * 0.4, m.x, m.y, kind.radius * 2.2);
+			g.addColorStop(0, kind.color + "88"); g.addColorStop(1, kind.color + "00");
+			ctx.fillStyle = g; ctx.beginPath(); ctx.arc(m.x, m.y, kind.radius * (2 + Math.sin(now / 300) * 0.1), 0, 6.3); ctx.fill();
+		}
 		ctx.fillStyle = "rgba(0,0,0,0.4)";
 		ctx.beginPath(); ctx.ellipse(m.x, m.y + kind.radius * 0.8, kind.radius, kind.radius * 0.4, 0, 0, 6.3); ctx.fill();
 		let shake = 0;
@@ -768,7 +790,13 @@ export default class Underground {
 			ctx.strokeStyle = "rgba(255,40,40,0.9)"; ctx.lineWidth = 3;
 			ctx.beginPath(); ctx.arc(m.x, m.y, kind.radius + 10 + Math.sin(now / 40) * 2, 0, 6.3); ctx.stroke();
 		}
-		if (m.hp < m.maxHp) this.drawBar(ctx, m.x, m.y - kind.radius - h * 0.55, Math.max(24, kind.radius * 2), m.hp / m.maxHp, "#c41e35");
+		if (kind.boss) {
+			const top = m.y - kind.radius - h * 0.55;
+			this.drawBar(ctx, m.x, top, 150, m.hp / m.maxHp, "#c41e35");
+			ctx.save(); ctx.font = "20px VT323, monospace"; ctx.textAlign = "center";
+			ctx.fillStyle = "#000"; ctx.fillText(kind.name, m.x + 1, top - 12); ctx.fillStyle = "#ffd36a"; ctx.fillText(kind.name, m.x, top - 13);
+			ctx.restore();
+		} else if (m.hp < m.maxHp) this.drawBar(ctx, m.x, m.y - kind.radius - h * 0.55, Math.max(24, kind.radius * 2), m.hp / m.maxHp, "#c41e35");
 	}
 
 	drawShots(ctx, now) {

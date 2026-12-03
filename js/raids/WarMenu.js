@@ -1,6 +1,7 @@
 // The windows of the war: click a defence building, an enemy outpost or a building held by the enemy
 // on the map; plus the battle report that opens after a raid.
 import { TILE, FACTIONS, FORT_RADIUS, guardCancelChance, guardPenalty, warnLead } from "./rules.mjs";
+import { SCOUT_NOTICED, SCOUT_ESCAPE } from "./intel.mjs";
 
 const SHARES = [[0.25, "Send a quarter"], [0.5, "Send half"], [0.75, "Send three quarters"], [1, "Send everything"]];
 
@@ -174,26 +175,98 @@ export default class WarMenu {
 		this.closeButton();
 	}
 
+	// A small box with a heading inside the window
+	section(title, className = "") {
+		const box = this.document.createElement("section");
+		box.className = "war-section" + (className ? " " + className : "");
+		if (title) {
+			const h = this.document.createElement("h4");
+			h.textContent = title;
+			box.append(h);
+		}
+		this.body.appendChild(box);
+		return box;
+	}
+
+	// "Label: value" in a section; a title (hover text) can explain it
+	fact(box, label, value, hint = "") {
+		const p = this.document.createElement("p");
+		p.className = "war-fact";
+		const l = this.document.createElement("span");
+		l.className = "war-fact-label";
+		l.textContent = label;
+		const v = this.document.createElement("span");
+		v.className = "war-fact-value";
+		v.textContent = value;
+		if (hint) p.title = hint;
+		p.append(l, v);
+		box.appendChild(p);
+		return p;
+	}
+
+	// a button inside a section instead of the bottom row
+	buttonIn(box, label, handler, disabled = false, hint = "") {
+		const b = this.document.createElement("button");
+		b.type = "button";
+		b.className = "button";
+		b.textContent = label;
+		b.disabled = disabled;
+		if (hint) b.title = hint;
+		b.addEventListener("click", handler);
+		let row = box.querySelector(".war-buttons");
+		if (!row) { row = this.document.createElement("div"); row.className = "war-buttons"; box.appendChild(row); }
+		row.appendChild(b);
+		return b;
+	}
+
 	openOutpost(id) {
 		const { war } = this.options;
 		const info = war.outpostInfo(id);
 		if (!info) return this.close();
-		this.clear(info.label[0].toUpperCase() + info.label.slice(1));
-		this.line(`${info.what[0].toUpperCase() + info.what.slice(1)} (${info.name}) camps here. This camp ${info.goal}.`);
-		if (info.captives > 0) this.line(`Held captive here: ${info.captives.toLocaleString("en-US")} of your familiars. Destroying the camp frees them.`);
-		const loot = Object.entries(info.stolen).filter(([, v]) => v > 0).map(([k, v]) => v.toLocaleString("en-US") + " " + k);
-		if (loot.length) this.line(`Stolen from you and stored here: ${loot.join(", ")}. You get it back when the camp falls.`);
-		this.line(`Defenders: strength ${info.text}.`);
-		this.line(info.intel >= 3 ? `Intel: your spy's report is fresh for another ${Math.ceil(info.intelLeft / 6)} minutes.` : info.intel === 2 ? `Intel: your scout's report is fresh for another ${Math.ceil(info.intelLeft / 6)} minutes. A spy would tell you everything.` : info.intel === 1 ? "Intel: your watch tower gives a rough estimate. Scouts and spies tell you more." : "Intel: you know very little. Build a watch tower, or send a scout or a spy.");
-		{ const wx = war.weatherInfo(); this.line(`Weather: ${wx.name}. ${wx.text}`); }
-		this.line(`Raids sent so far: ${info.raids}.` + (info.raiding ? " A raiding party is out on the march right now, so the camp is weaker." : ""));
-		this.line(`Your army: power ${Math.round(war.armyPower()).toLocaleString("en-US")} (${war.armyCount().toLocaleString("en-US")} vampires). Some of your vampires will die in the fight. Destroying the outpost stops its raids and frees buildings it holds.`);
+		const num = (v) => Math.round(v).toLocaleString("en-US");
+		const cap = (t) => t[0].toUpperCase() + t.slice(1);
+		this.clear(cap(info.label));
+		const wx = war.weatherInfo();
 		const costs = war.intelCosts();
 		const price = (c) => Object.entries(c).map(([k, v]) => v.toLocaleString("en-US") + " " + k).join(", ");
-		this.button(`Send a scout (${price(costs.scout)})`, () => this.intelResult(id, war.sendScout(id)), false, "Rarely fails. A rough report of the camp, and he sees whether its raiding party is out.");
-		this.button(`Send a spy (${price(costs.spy)}, ${Math.round(costs.spyChance * 100)}% to get in)`, () => this.intelResult(id, war.sendSpy(id)), false, "Learns everything about the camp, but may be caught and may alert the camp.");
-		this.button(info.baitCooldown > 0 ? `Bait the garrison (wait ${Math.ceil(info.baitCooldown / 6)} min)` : "Bait the garrison (sends 25% of your army)", () => this.showResult(war.baitOutpost(id)), info.baitCooldown > 0, "A quarter of your army lures part of the garrison out into the open, away from its walls. Whatever the camp loses stays lost.");
-		this.attackButtons(war.armyPower(), info.strength * 1.25, (share) => this.showResult(war.attackOutpost(id, share)));
+
+		// who, and what they want
+		const who = this.section("");
+		this.fact(who, "Faction", cap(info.name));
+		this.fact(who, "Purpose", cap(info.goal));
+		this.fact(who, "Raids sent", String(info.raids) + (info.raiding ? " (a party is out on the march, so the camp is weaker)" : ""));
+
+		// what they hold of yours
+		const loot = Object.entries(info.stolen).filter(([, v]) => v > 0).map(([k, v]) => v.toLocaleString("en-US") + " " + k);
+		if (info.captives > 0 || loot.length) {
+			const held = this.section("Holding", "war-alert");
+			if (info.captives > 0) this.fact(held, "Captive familiars", num(info.captives), "Destroying the camp frees them.");
+			if (loot.length) this.fact(held, "Stolen goods", loot.join(", "), "You get it back when the camp falls.");
+		}
+
+		// the enemy
+		const enemy = this.section("Defenders");
+		this.fact(enemy, "Strength", info.text);
+		const sources = ["Nothing known", "Watch tower estimate", "Scout report", "Spy report"];
+		this.fact(enemy, "Intel", sources[info.intel] + (info.intel >= 2 ? `, fresh for ${Math.ceil(info.intelLeft / 6)} more min` : ""), "Watch towers give a rough estimate. Scouts give a closer one, spies the exact numbers.");
+		this.fact(enemy, "Weather", wx.name, wx.text);
+
+		// scouts and spies
+		const intel = this.section("Gather intel");
+		const escape = Math.round((SCOUT_ESCAPE[wx.kind] ?? 0.5) * 100);
+		this.buttonIn(intel, `Scout (${price(costs.scout)})`, () => this.intelResult(id, war.sendScout(id)), false, `Rarely fails: a ${Math.round(SCOUT_NOTICED * 100)}% chance he is noticed, and then the ${wx.name.toLowerCase()} gives him ${escape}% to slip away. A rough report, and he sees whether a raiding party is out.`);
+		this.buttonIn(intel, `Spy (${price(costs.spy)}, ${Math.round(costs.spyChance * 100)}% to get in)`, () => this.intelResult(id, war.sendSpy(id)), false, "Learns everything about the camp, but may be caught and may alert the camp.");
+
+		// the fight
+		const fight = this.section("Attack");
+		this.fact(fight, "Your army", `power ${num(war.armyPower())} (${num(war.armyCount())} units)`, "Some of your units will die in the fight. Destroying the camp stops its raids and frees buildings it holds.");
+		this.buttonIn(fight, info.baitCooldown > 0 ? `Bait the garrison (wait ${Math.ceil(info.baitCooldown / 6)} min)` : "Bait the garrison (25% of your army)", () => this.showResult(war.baitOutpost(id)), info.baitCooldown > 0, "A quarter of your army lures part of the garrison out into the open, away from its walls. Whatever the camp loses stays lost.");
+		const army = war.armyPower();
+		for (const [share, label] of SHARES) {
+			const ratio = (army * share) / Math.max(1, info.strength * 1.25);
+			const odds = ratio >= 1.6 ? "good odds" : ratio >= 0.85 ? "an even fight" : "poor odds";
+			this.buttonIn(fight, `${label} (${odds})`, () => this.showResult(war.attackOutpost(id, share)), army <= 0, `Power ${num(army * share)}`);
+		}
 		this.closeButton();
 	}
 
@@ -201,13 +274,14 @@ export default class WarMenu {
 	intelResult(id, result) {
 		this.options.onChange();
 		this.open(id);
-		const first = this.body.firstChild;
+		const box = this.document.createElement("section");
+		box.className = "war-section war-report";
 		for (const text of result.lines) {
 			const p = this.document.createElement("p");
-			p.className = "stronghold-result";
 			p.textContent = text;
-			this.body.insertBefore(p, first);
+			box.append(p);
 		}
+		this.body.insertBefore(box, this.body.firstChild);
 	}
 
 	openHeld(id) {

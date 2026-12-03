@@ -1,3 +1,5 @@
+import { levelRequirement } from "./levels.mjs";
+
 export default class HousePar {
     constructor(houseSize, xpRates, houseImages){
         this.houseImages = houseImages;
@@ -8,17 +10,9 @@ export default class HousePar {
         this.applyLevel(1);
     }
 
-    // Influence needed to get from `level` to the next level.
-    // Levels 1-5 use the gaps between the original house milestones
-    // (1000, 9000, 40000, 150000, 800000: the same total as before), and every
-    // level after that needs 50% more than the one before.
+    // Influence needed to get from `level` to the next level (js/levels.mjs)
     levelRequirement(level){
-        const rates = this.xpRates;
-        if (level < rates.length){
-            return rates[level] - rates[level - 1];
-        }
-        const last = rates[rates.length - 1] - rates[rates.length - 2];
-        return Math.round(last * Math.pow(1.5, level - rates.length + 1));
+        return levelRequirement(level);
     }
 
     // Sets everything that follows from the level (also used when loading a save).

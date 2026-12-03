@@ -523,7 +523,7 @@ export default class Town{
     buyDefence(key, inventory, familiar, document, id, level = 99){
         const building = this.Buildings[key];
         if (key === "Mansion"){
-            if (level < 6){ alert("You need level 6 to buy a mansion."); return false; }
+            if (level < 5){ alert("You need level 5 to buy a mansion."); return false; }
             if (Object.values(this.tiles).includes(16)){ alert("You already have a mansion."); return false; }
         }
         if (key === "Tavern" && Object.values(this.tiles).includes(15)){

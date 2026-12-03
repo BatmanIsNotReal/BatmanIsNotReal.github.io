@@ -1,3 +1,4 @@
+import { levelRequirement, OUTPOST_XP_SHARE } from "../levels.mjs";
 import { UNIT_POWER } from "../army/units.mjs";
 
 // The rules of the war: pure numbers, no page and no saved state, so they can be tested alone.
@@ -84,6 +85,9 @@ export function describeStrength(strength, hasTower) {
 }
 
 // What the loot for destroying an outpost is
-export function loot(strength) {
-	return { wood: Math.round(strength * 20), iron: Math.round(strength * 8), bronze: Math.round(strength * 2), gold: Math.round(strength * 0.3), xp: Math.round(strength * 5) };
+export function loot(strength, level = STRENGTH_FLOOR_LEVEL) {
+	// influence is a share of what the level takes, so it keeps up with the level curve (js/levels.mjs)
+	const lv = Math.max(level, STRENGTH_FLOOR_LEVEL);
+	const xp = Math.round(levelRequirement(lv) * OUTPOST_XP_SHARE * Math.min(4, strength / baseStrength(lv)));
+	return { wood: Math.round(strength * 20), iron: Math.round(strength * 8), bronze: Math.round(strength * 2), gold: Math.round(strength * 0.3), xp };
 }

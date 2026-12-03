@@ -132,7 +132,7 @@ export default class EventHandler{
     }
 
     getRandomEvent(noTrader = false){
-        if (noTrader !== true && this.trader && this.house.level >= 6 && Math.random() < 0.07){ // about 1 visit in 14 events; with the server's 2 hour gap that is one trader every 4 to 5 hours
+        if (noTrader !== true && this.trader && this.house.level >= 5 && Math.random() < 0.07){ // about 1 visit in 14 events; with the server's 2 hour gap that is one trader every 4 to 5 hours
             this.traderEvent();
             return;
         }
