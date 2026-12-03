@@ -3,6 +3,8 @@
 // The game itself is still saved in the browser; this is the extra copy in a file.
 // If the server cannot be reached, nothing happens and the game carries on.
 
+import { resetForSeason } from "./season.mjs";
+
 const ID_KEY = "vampirePlayerId";
 
 function randomId() {
@@ -14,6 +16,7 @@ export default class PlayerSync {
 	constructor(apiUrl) {
 		this.apiUrl = apiUrl;
 		this.id = this.loadId();
+		this.season = Number(localStorage.getItem("vampireSeason")) || 1;
 		this.lastSent = "";
 		this.warned = false;
 	}
@@ -43,7 +46,7 @@ export default class PlayerSync {
 	//   { ok: false, status, error }      the server said no (409 = that vampire name is taken)
 	//   { ok: false, offline: true }      the server could not be reached
 	async save(profile) {
-		const body = JSON.stringify({ id: this.id, ...profile });
+		const body = JSON.stringify({ id: this.id, season: this.season, ...profile });
 		if (body === this.lastSent) return { ok: true }; // nothing changed since the last save
 
 		try {
@@ -58,6 +61,10 @@ export default class PlayerSync {
 				return { ok: true };
 			}
 			const data = await response.json().catch(() => ({}));
+			if (response.status === 410 && Number.isInteger(data.season)) { // the server started a new season
+				resetForSeason(data.season);
+				location.reload();
+			}
 			return { ok: false, status: response.status, error: data.error || "" };
 		} catch (error) {
 			if (!this.warned) console.warn("Could not reach the server to save the player file:", error.message);

@@ -39,7 +39,11 @@ import { profileUrl } from './js/profile/profileLink.js';
 import { DEATH_LOSS, DUNGEONS, HELMET_NAMES, LOOT_NAMES } from './js/rules.mjs';
 import { ACCENTS, ACCENT_NAMES, HELMETS, HELMET_COUNT, drawAvatar, defaultAvatar, normalizeAvatar, randomAvatar } from './js/profile/Avatar.js';
 import formatNumber, { formatRate } from './js/formatNumber.js';
+import { ensureSeason, showSeasonNotice } from './js/season.mjs';
 import { DICE_API_URL, ONLINE_API_URL, GIPHY_API_KEY, CHAT_API_URL, PLAYER_API_URL, LEADERBOARD_API_URL, PROFILE_API_URL, UNDERGROUND_API_URL, UNDERGROUND_WS_URL, TAVERN_WS_URL, FRIENDS_API_URL, HOUSE_API_URL } from './js/chat/chatConfig.js';
+
+// A new season? Then the old save is cleared before anything reads it.
+await ensureSeason();
 
 //Init data
 const houseSize = ["small hut", "respectable hut", "lesser house", "decent house", "grand house", "mansion"];
@@ -1428,3 +1432,4 @@ function deleteSave(){
 }
 
 load();
+showSeasonNotice();

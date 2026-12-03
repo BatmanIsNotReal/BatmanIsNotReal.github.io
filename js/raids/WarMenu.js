@@ -2,6 +2,7 @@
 // on the map; plus the battle report that opens after a raid.
 import { TILE, FACTIONS, FORT_RADIUS, guardCancelChance, guardPenalty, warnLead } from "./rules.mjs";
 import { SCOUT_NOTICED, SCOUT_ESCAPE } from "./intel.mjs";
+import BattleAnimation from "./BattleAnimation.js";
 
 const SHARES = [[0.25, "Send a quarter"], [0.5, "Send half"], [0.75, "Send three quarters"], [1, "Send everything"]];
 
@@ -21,9 +22,17 @@ export default class WarMenu {
 	}
 
 	isOpen() { return this.modal.style.display === "block"; }
-	close() { this.modal.style.display = "none"; this.current = null; }
+	close() { this.stopBattle(); this.modal.style.display = "none"; this.current = null; }
+
+	stopBattle() {
+		this.battle?.stop();
+		this.battle = null;
+		const content = this.modal.querySelector(".modal-content");
+		if (content) content.style.width = "";
+	}
 
 	clear(title) {
+		this.stopBattle();
 		this.title.textContent = title;
 		this.body.textContent = "";
 		this.actions.textContent = "";
@@ -119,9 +128,29 @@ export default class WarMenu {
 
 	showResult(result) {
 		this.current = null;
-		this.clear(result.won ? "Victory" : result.ok ? "Defeat" : "Cannot attack");
-		for (const text of result.lines) this.line(text);
-		this.closeButton();
+		const title = result.won ? "Victory" : result.ok ? "Defeat" : "Cannot attack";
+		const replay = this.options.war.takeReplay?.();
+		this.clear(replay && result.ok !== false ? "The battle" : title);
+		if (replay && result.ok !== false) {
+			// watch the fight first; the outcome shows when it ends (or when you skip)
+			this.modal.querySelector(".modal-content").style.width = "min(100%, 41rem)";
+			const outcome = this.document.createElement("div");
+			outcome.style.display = "none";
+			for (const text of result.lines) {
+				const p = this.document.createElement("p");
+				p.textContent = text;
+				outcome.appendChild(p);
+			}
+			const animation = (this.battle = new BattleAnimation(this.document, replay, {
+				onDone: () => { this.title.textContent = title; outcome.style.display = "block"; },
+			}));
+			this.body.append(animation.element, outcome);
+			this.closeButton();
+			animation.start();
+		} else {
+			for (const text of result.lines) this.line(text);
+			this.closeButton();
+		}
 		this.options.onChange();
 	}
 

@@ -112,6 +112,10 @@ export function simulate(sideA, sideB, rand = Math.random, forms = {}, weather =
 		return [melee, archer];
 	};
 
+	// a picture of the fight for the battle animation: how many of every group are alive each second
+	const frames = [];
+	const snap = () => frames.push({ a: sideA.map(alive), b: sideB.map(alive) });
+	snap();
 	while (seconds < MAX_SECONDS) {
 		seconds++;
 		let dealt = 0;
@@ -158,6 +162,7 @@ export function simulate(sideA, sideB, rand = Math.random, forms = {}, weather =
 				summonCount[team] += add;
 			}
 		}
+		snap();
 		const left = { a: sideA.some((g) => alive(g) > 0 && g.attack > 0), b: sideB.some((g) => alive(g) > 0 && g.attack > 0) };
 		if (!left.a || !left.b) break;
 		quiet = dealt <= 1e-9 ? quiet + 1 : 0;
@@ -174,7 +179,8 @@ export function simulate(sideA, sideB, rand = Math.random, forms = {}, weather =
 	if (aLive && !bLive) winner = "a";
 	else if (bLive && !aLive) winner = "b";
 	else winner = fraction(sideA) > fraction(sideB) ? "a" : "b";
-	return { winner, seconds, fractionA: fraction(sideA), fractionB: fraction(sideB) };
+	const meta = (g) => ({ key: g.key, name: g.name, cls: g.cls, ranged: g.ranged, flying: g.flying, support: g.support, speed: g.speed, hp: g.hp, n0: g.n0 });
+	return { winner, seconds, fractionA: fraction(sideA), fractionB: fraction(sideB), replay: { a: sideA.map(meta), b: sideB.map(meta), frames, seconds, forms: form, weather } };
 }
 
 // How many of each real (not summoned) group died; the winners get a share of their dead back as wounded
@@ -238,5 +244,5 @@ export function fight(army, share, faction, strength, { ownGarrison = 0, enemyGa
 	let won = r.winner === "a";
 	if (r.seconds >= MAX_SECONDS && Math.abs(r.fractionA - r.fractionB) < 0.02) won = !youAttack;
 	const real = own.filter((g) => g.key !== "garrison");
-	return { won, ownLoss: 1 - r.fractionA, enemyLoss: 1 - r.fractionB, seconds: r.seconds, dead: casualties(real, won, rand) };
+	return { won, ownLoss: 1 - r.fractionA, enemyLoss: 1 - r.fractionB, seconds: r.seconds, dead: casualties(real, won, rand), replay: { ...r.replay, won, faction } };
 }

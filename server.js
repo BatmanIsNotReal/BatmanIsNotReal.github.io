@@ -9,6 +9,7 @@
 //   DATA_DIR       folder for chat.json, players.json and dice.json   (default ./server-data)
 //                  On hosts that wipe the disk on every deploy, point this at a
 //                  persistent volume or the data is lost.
+//   SEASON         the season number; raise it and restart to wipe everything (default 2)
 //   ONLINE_WINDOW_SECONDS  how long a player counts as active after their last
 //                  sign of life                            (default 90)
 
@@ -30,6 +31,29 @@ const PLAYERS_FILE = path.join(DATA_DIR, "players.json");
 const DICE_FILE = path.join(DATA_DIR, "dice.json");
 const FRIENDS_FILE = path.join(DATA_DIR, "friends.json");
 const MANSIONS_FILE = path.join(DATA_DIR, "mansions.json");
+const SEASON_FILE = path.join(DATA_DIR, "season.json");
+
+// ---------- Seasons ----------
+// SEASON is the number of the current season. When it differs from the one the data was made in, the
+// server starts over: players, friends, mansions, chat and dice are deleted. Browsers notice the new
+// number (/api/season) and clear their own saves. To start a new season: raise SEASON (or set the
+// SEASON environment variable) and restart the server.
+const SEASON = Number(process.env.SEASON) || 2;
+let seasonWiped = false;
+(function checkSeason() {
+	let saved = 1; // data from before seasons existed belongs to season 1
+	try { saved = Number(JSON.parse(fs.readFileSync(SEASON_FILE, "utf8")).season) || 1; } catch { /* no file yet */ }
+	if (saved === SEASON) return;
+	for (const file of [PLAYERS_FILE, MANSIONS_FILE, FRIENDS_FILE, CHAT_FILE, DICE_FILE]) {
+		try { fs.rmSync(file, { force: true }); } catch (error) { console.error("Could not delete " + file + ":", error.message); }
+	}
+	try {
+		fs.mkdirSync(DATA_DIR, { recursive: true });
+		fs.writeFileSync(SEASON_FILE, JSON.stringify({ season: SEASON }));
+	} catch (error) { console.error("Could not save the season:", error.message); }
+	seasonWiped = true;
+	console.log(`Season ${SEASON} begins: all saved data was deleted.`);
+})();
 
 // ---------- Chat limits ----------
 const MAX_STORED_MESSAGES = 200;   // older messages are dropped
@@ -280,6 +304,9 @@ async function handlePlayer(req, res) {
 		return sendJson(res, error.status || 400, { error: error.message });
 	}
 	body = body && typeof body === "object" ? body : {};
+
+	// A game from an older season must not bring its players back
+	if (body.season !== SEASON) return sendJson(res, 410, { error: "A new season has begun", season: SEASON });
 
 	const id = typeof body.id === "string" ? body.id : "";
 	if (!/^[a-f0-9]{32}$/.test(id)) return sendJson(res, 400, { error: "Invalid player id" });
@@ -1858,6 +1885,7 @@ function handleUndergroundList(req, res) {
 const server = http.createServer((req, res) => {
 	const url = new URL(req.url, "http://localhost");
 	const api = {
+		"/api/season": () => sendJson(res, 200, { season: SEASON }),
 		"/api/chat": () => handleChat(req, res, url),
 		"/api/player": () => handlePlayer(req, res),
 		"/api/profile": () => handleProfile(req, res, url),
@@ -1883,6 +1911,7 @@ loadMessages();
 loadPlayers();
 loadDice();
 loadFriends();
+if (seasonWiped) postChatAnnouncement(`Season ${SEASON} has begun! Everything has been reset. Good luck, vampires!`, CRIER_NAME);
 
 // The shared rules are ES modules; this file is not, so they are loaded with import() before starting.
 Promise.all([import("./js/rules.mjs"), import("./js/underground/world.mjs"), import("./js/tavern/layout.mjs")]).then(([rules, world, tavern]) => {

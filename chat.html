@@ -37,6 +37,8 @@
 		import GifPicker from './js/chat/GifPicker.js';
 		import OnlinePlayers from './js/chat/OnlinePlayers.js';
 		import { CHAT_API_URL, ONLINE_API_URL, GIPHY_API_KEY } from './js/chat/chatConfig.js';
+		import { ensureSeason } from './js/season.mjs';
+		await ensureSeason();
 
 		const chat = new Chat(CHAT_API_URL);
 

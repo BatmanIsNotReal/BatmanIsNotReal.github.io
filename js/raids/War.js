@@ -175,6 +175,7 @@ export default class War {
 	battle(share, faction, strength, opts) {
 		const youAttack = Boolean(opts.youAttack);
 		const r = fight(this.army, share, faction, strength, { formation: this.getFormation ? this.getFormation() : "classic", weather: this.weather.kind, ...opts, rand: this.random });
+		this.lastReplay = youAttack && r.replay ? r.replay : null; // the battle animation of a fight you started
 		let lost = 0;
 		const parts = [];
 		for (const u of this.army) {
@@ -186,6 +187,13 @@ export default class War {
 			attackerWins, attackerLoss: youAttack ? r.ownLoss : r.enemyLoss, defenderLoss: youAttack ? r.enemyLoss : r.ownLoss,
 			lost, lostText: parts.length ? `You lost ${lost.toLocaleString("en-US")} units (${parts.join(", ")}).` : "You lost no units.", seconds: r.seconds,
 		};
+	}
+
+	// The replay of the last fight you started (once: the battle window plays it and it is gone)
+	takeReplay() {
+		const replay = this.lastReplay || null;
+		this.lastReplay = null;
+		return replay;
 	}
 
 	// ---------- defences ----------
